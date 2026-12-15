@@ -32,7 +32,7 @@ def _dec(b):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("AppSync iOS2 - 安装 / 卸载工具")
+        self.title("AppSync iOS2 v1.1 - 安装 / 卸载工具")
         self.geometry("800x680")
         self.q = queue.Queue()
         self.log_file = ""
@@ -43,6 +43,7 @@ class App(tk.Tk):
         except Exception as exc:
             self.q.put("（日志文件初始化失败：%s）" % exc)
         self.tunnel_started = False
+        self.tunnel_target = None
         self.devices = {}
         self._build()
         self.after(100, self._drain)
@@ -227,9 +228,6 @@ class App(tk.Tk):
         self.after(10000, self._watch_tunnel)
 
     def start_tunnel(self):
-        if self.tunnel_started:
-            self.say("隧道已在运行")
-            return
         serial = self.serial()
         if not serial:
             return
@@ -238,6 +236,13 @@ class App(tk.Tk):
         except ValueError:
             messagebox.showwarning("提示", "端口必须是数字")
             return
+
+        if self.tunnel_started:
+            if self.tunnel_target == (serial, port):
+                self.say("隧道已在运行")
+                return
+            U.stop_forward(self.tunnel_target[1])
+            self.tunnel_started = False
 
         def worker():
             try:
@@ -267,11 +272,13 @@ class App(tk.Tk):
                     U.stop_forward(port)
                 except Exception:
                     pass
-                threading.Thread(target=U.forward, args=(dev, 22, port, serial), daemon=True).start()
+                listener = threading.Thread(target=U.forward, args=(dev, 22, port, serial), daemon=True)
+                listener.start()
                 time.sleep(1.5)
                 # 真正验证 SSH 是否可用，而不是假定成功后报“运行中”
-                ok = self._verify_ssh(port)
-                if ok:
+                ok = listener.is_alive() and self._verify_ssh(port)
+                if ok and listener.is_alive():
+                    self.tunnel_target = (serial, port)
                     self.tunnel_started = True
                     self.tunnel_label.configure(text="隧道：运行中（SSH 已连通）", foreground="#070")
                     self.say("[OK] SSH 已连通，设备数据目录将自动修正")
@@ -334,10 +341,16 @@ class App(tk.Tk):
         self.plabel.configure(text="完成")
 
     def _run(self, args, on_done=None):
+        serial = self.devices.get(self.dev_var.get())
+        port = self.port_var.get().strip()
+        if "--env" not in args and self.tunnel_started and self.tunnel_target != (serial, int(port) if port.isdigit() else None):
+            self.say("[失败] 当前设备或端口已更改，请重新启动 USB 隧道")
+            self.btn_install.state(["!disabled"])
+            return
+
         def worker():
-            cmd = [sys.executable, INSTALLER] + args + ["--progress", "--local-port", self.port_var.get().strip(),
+            cmd = [sys.executable, INSTALLER] + args + ["--progress", "--local-port", port,
                                                         "--password", self.pw_var.get()]
-            serial = self.devices.get(self.dev_var.get())
             if serial:
                 cmd += ["--serial", serial]
             try:
@@ -380,12 +393,16 @@ class App(tk.Tk):
                             phase = "prep"
                             self.after(0, lambda: self._phase("解包与签名…", 0, busy=True))
                     self.say(line)
-                p.wait()
-                self.after(0, self._progress_finish)
+                if p.wait() == 0:
+                    self.after(0, self._progress_finish)
+                else:
+                    self.after(0, lambda: self._phase("操作失败，请查看日志"))
+                    self.say("[失败] 操作退出码 %d" % p.returncode)
             except Exception as e:
+                self.after(0, lambda: self._phase("操作失败，请查看日志"))
                 self.say("失败：%s" % e)
             if on_done:
-                on_done()
+                self.after(0, on_done)
         threading.Thread(target=worker, daemon=True).start()
 
     def install(self):
@@ -410,8 +427,12 @@ class App(tk.Tk):
             cmd = [sys.executable, INSTALLER, "--list", "--local-port", self.port_var.get().strip()]
             env = dict(os.environ, PYTHONIOENCODING="utf-8")
             try:
-                out = subprocess.run(cmd, capture_output=True, env=env,
-                                     creationflags=SUBPROC_FLAGS).stdout
+                cmd += ["--password", self.pw_var.get()]
+                result = subprocess.run(cmd, capture_output=True, env=env, creationflags=SUBPROC_FLAGS)
+                if result.returncode:
+                    self.say("[失败] 读取应用列表失败：" + _dec(result.stdout + result.stderr).strip())
+                    return
+                out = result.stdout
                 rows = []
                 for line in _dec(out).splitlines():
                     if line.startswith("APP\t"):

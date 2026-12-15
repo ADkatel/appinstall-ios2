@@ -113,7 +113,8 @@ def sign_app(path, ident, info_plist, ent_blob, req_blob):
     code = bytearray(d[:cs_off]) + b'\0' * (limit - cs_off)
     zero = b'\0' * 20
     has_ent = ent_blob is not None
-    slots = [sha1(info_plist), sha1(req_blob), zero, zero, sha1(ent_blob) if has_ent else zero]
+    # Special slots are stored from -5 to -1 immediately before hashOffset.
+    slots = [sha1(ent_blob) if has_ent else zero, zero, zero, sha1(req_blob), sha1(info_plist)]
     blobs_tail = [(2, req_blob)] + ([(5, ent_blob)] if has_ent else [])
 
     def make():

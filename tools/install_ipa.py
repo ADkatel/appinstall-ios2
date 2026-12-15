@@ -25,6 +25,8 @@ import hashlib
 import io
 import os
 import plistlib
+import shlex
+import uuid
 import re
 import shutil
 import struct
@@ -375,23 +377,47 @@ def build_deb(app_dir, bundle_id, display_name, version, out_path, exe_name=None
     ) % (pkg_name, display_name, safe_version, max(1, total // 1024), display_name)
     app_base = os.path.basename(app_dir)
     data_dir = "/private/var/mobile/AppData/%s" % bundle_id
-    postinst = ("#!/bin/sh\n"
-                "APP=\"/Applications/%s\"\n"
-                "DATA=\"%s\"\n"
-                "mkdir -p \"$DATA/Documents\" \"$DATA/Library\" \"$DATA/tmp\"\n"
-                "chown -R mobile:mobile \"$DATA\"\n"
-                "chmod 755 \"$DATA\" \"$DATA/Documents\" \"$DATA/Library\" \"$DATA/tmp\"\n"
-                "chown -R mobile:mobile \"$APP\"; chmod 755 \"$APP\"\n"
-                "[ -n \"%s\" ] && chmod 755 \"$APP/%s\"\n"
-                "for d in Documents Library tmp; do\n"
-                "  if [ -d \"$APP/$d\" ] && [ ! -L \"$APP/$d\" ]; then\n"
-                "    cp -a \"$APP/$d/.\" \"$DATA/$d/\" 2>/dev/null\n"
-                "    rm -rf \"$APP/$d\"\n"
-                "  fi\n"
-                "  [ -L \"$APP/$d\" ] || ln -s \"$DATA/$d\" \"$APP/$d\"\n"
-                "  chown -h mobile:mobile \"$APP/$d\"\n"
-                "done\n"
-                "exit 0\n") % (app_base, data_dir, exe_name or "", exe_name or "")
+    postinst = f"""#!/bin/sh
+set -e
+APP={shlex.quote('/Applications/' + app_base)}
+DATA={shlex.quote(data_dir)}
+mkdir -p "$DATA/Documents" "$DATA/Library" "$DATA/tmp"
+chmod 755 "$DATA" "$DATA/Documents" "$DATA/Library" "$DATA/tmp"
+chmod 755 "$APP" "$APP"/{shlex.quote(exe_name or '')}
+for d in Documents Library tmp; do
+    src="$APP/$d"
+    dst="$DATA/$d"
+    if [ -L "$src" ]; then
+        if ! [ "$src" -ef "$dst" ]; then
+            echo "Unexpected link: $src" >&2
+            exit 1
+        fi
+    elif [ -d "$src" ]; then
+        backup="$APP/.$d.before-appsync"
+        if [ -e "$backup" ] || [ -L "$backup" ]; then
+            echo "Existing backup: $backup" >&2
+            exit 1
+        fi
+        existing=$(ls -A "$dst")
+        incoming=$(ls -A "$src")
+        if [ -n "$existing" ] && [ -n "$incoming" ]; then
+            echo "Save conflict: $src and $dst" >&2
+            exit 1
+        fi
+        cp -a "$src/." "$dst/"
+        mv "$src" "$backup"
+        if ! ln -s "$dst" "$src"; then
+            mv "$backup" "$src"
+            exit 1
+        fi
+    else
+        ln -s "$dst" "$src"
+    fi
+    test -d "$src"
+    chown -h mobile:mobile "$src"
+done
+chown -R mobile:mobile "$DATA" "$APP"
+"""
     with open(out_path, "wb") as f:
         f.write(b"!<arch>\n")
         f.write(_ar("debian-binary", b"2.0\n"))
@@ -558,12 +584,10 @@ def device_model(conn):
     cached = getattr(conn, "_device_model", None)
     if cached is not None:
         return cached
-    model = ""
-    try:
-        rc, out = conn.sh("uname -m")
-        model = (out or "").strip().splitlines()[0].strip() if (out or "").strip() else ""
-    except ConnError:
-        model = ""
+    rc, out = conn.sh("uname -m")
+    if rc or not out.strip():
+        raise ConnError(out.strip() or "无法读取机型")
+    model = out.strip().splitlines()[0].strip()
     conn._device_model = model
     return model
 
@@ -574,11 +598,14 @@ def device_ios_version(conn):
     if cached is not None:
         return cached
     ver = ""
-    for cmd in ("sw_vers -productVersion", "uname -r"):
+    for cmd in ("sw_vers -productVersion",
+                "grep -A1 ProductVersion /System/Library/CoreServices/SystemVersion.plist"):
         try:
             rc, out = conn.sh(cmd)
         except ConnError:
             break
+        if rc:
+            continue
         for line in out.splitlines():
             m = re.search(r"(\d+\.\d+(?:\.\d+)?)", line)
             if m:
@@ -626,11 +653,13 @@ def prep_device(conn, verbose=False, serial=None, force=False):
     for name, do, check, expect in steps:
         if do != "true":
             try:
-                conn.sh(do)
+                rc, result = conn.sh(do)
+                if rc:
+                    raise SystemExit("初始化失败：%s %s" % (name, result.strip()))
             except ConnError:
                 raise
         rc, out = conn.sh(check)
-        ok = expect in out
+        ok = rc == 0 and expect in out
         all_ok = all_ok and ok
         if verbose:
             print("  %s  %s" % ("[OK]  " if ok else "[失败]", name), flush=True)
@@ -662,10 +691,12 @@ def verify_install(conn, pkg, remote_app, exe_name, tries=5):
     """回读设备确认安装结果；连接中断时重试，直到能确认或超时。"""
     for attempt in range(tries):
         try:
-            rc, chk = conn.sh("dpkg -l | grep '^ii  %s ' | wc -l" % pkg)
-            installed = chk.strip().splitlines()[-1].strip() if chk.strip() else "0"
-            rc2, exists = conn.sh('[ -x "%s/%s" ] && echo yes || echo no' % (remote_app, exe_name))
-            return installed == "1" and "yes" in exists
+            rc, out = conn.sh("dpkg -s " + shlex.quote(pkg))
+            if rc or "Status: install ok installed" not in out.splitlines():
+                return False
+            path = shlex.quote(remote_app + "/" + exe_name)
+            rc, _ = conn.sh("test -x " + path)
+            return rc == 0
         except ConnError:
             if attempt == tries - 1:
                 raise
@@ -674,7 +705,7 @@ def verify_install(conn, pkg, remote_app, exe_name, tries=5):
 
 
 def check_dpkg_state(conn, verbose=True):
-    """安装/卸载前检查设备状态：是否有 dpkg 在跑、锁是否残留、有无半安装包。
+    """安装/卸载前检查设备状态：是否有 dpkg 在跑、有无半安装包。
 
     返回 True 表示可以安全操作；False 表示应中止（例如 Cydia 正在安装）。
     """
@@ -685,26 +716,24 @@ def check_dpkg_state(conn, verbose=True):
     except ConnError:
         raise
 
-    lock = ""
-    rc, out = conn.sh("[ -f /var/lib/dpkg/lock ] && echo lock || echo nolock")
-    lock = "lock" in out
-
-    rc, out = conn.sh("ls /var/lib/dpkg/updates 2>/dev/null | wc -l")
-    pending = out.strip().splitlines()[-1].strip() if out.strip() else "0"
-
-    rc, out = conn.sh("dpkg -l 2>/dev/null | grep -E '^.[^i]  ' | head -30")
+    rc, out = conn.sh("ls -A /var/lib/dpkg/updates")
+    if rc:
+        raise SystemExit("无法检查 dpkg 更新目录")
+    pending = str(len(out.strip().splitlines()))
+    rc, out = conn.sh("dpkg -l")
+    if rc or not out.strip():
+        raise SystemExit("无法检查 dpkg 包状态")
     broken = []
     for line in out.splitlines():
         parts = line.split()
         # 设备上没有 awk，统一在主机侧解析：
         # 正常格式为 "ii  <name>  <version>  <desc>"，第二列是包名
-        if len(parts) >= 2 and parts[1].startswith(PREFIX):
+        if len(parts) >= 2 and parts[0] not in ("ii", "rc") and parts[1].startswith(PREFIX):
             broken.append("%s %s" % (parts[0], parts[1]))
 
     if verbose:
-        print("   设备状态：dpkg %s，锁 %s，待应用更新 %s，异常包 %d"
+        print("   设备状态：dpkg %s，待应用更新 %s，异常包 %d"
               % ("运行中" if running else "空闲",
-                 "存在" if lock else "无",
                  pending, len(broken)), flush=True)
 
     if running:
@@ -718,10 +747,6 @@ def check_dpkg_state(conn, verbose=True):
         print("   [中止] /var/lib/dpkg/updates 里还有 %s 项未应用（上次安装被中断）" % pending, flush=True)
         print("          请先在设备上执行 dpkg --configure -a，或重启后再试。", flush=True)
         return False
-
-    if lock:
-        if verbose:
-            print("   [注意] 锁文件存在但没有 dpkg 进程 → 判定为残留锁，将清除", flush=True)
 
     if broken:
         print("   [警告] 存在非正常状态的包（不会自动处理）：", flush=True)
@@ -740,7 +765,6 @@ def do_install(src, conn, respring=True):
 
 
 def _do_install_inner(src, conn, respring, work):
-    prep_device(conn, serial=getattr(conn, "serial", None))
     print("[1/6] 解包 %s" % os.path.basename(src), flush=True)
     print("PHASE\t解包", flush=True)
     app = extract(src, work)
@@ -754,6 +778,8 @@ def _do_install_inner(src, conn, respring, work):
     min_os = str(pl.get("MinimumOSVersion") or "").strip()
     if min_os:
         dev_os = device_ios_version(conn)
+        if not dev_os and not FORCE_COMPAT:
+            raise SystemExit("无法确认设备系统版本")
         if dev_os and version_tuple(min_os) > version_tuple(dev_os):
             if FORCE_COMPAT:
                 print("   [警告] 要求 iOS %s，设备是 %s —— 已按 --force-compat 强制安装"
@@ -781,6 +807,11 @@ def _do_install_inner(src, conn, respring, work):
     bundle_id = pl.get("CFBundleIdentifier", "unknown")
     display = pl.get("CFBundleDisplayName") or pl.get("CFBundleName") or os.path.basename(app)
     version = pl.get("CFBundleVersion", "1.0")
+    if not isinstance(bundle_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+-]*", bundle_id) or "CFBundleIdentifier" not in pl:
+        raise SystemExit("无效或缺失的 CFBundleIdentifier")
+    if not isinstance(exe_name, str) or os.path.basename(exe_name) != exe_name or exe_name in (".", "..") or ":" in exe_name:
+        raise SystemExit("无效的 CFBundleExecutable")
+    display = " ".join(str(display).splitlines())
     exe = os.path.join(app, exe_name)
 
     # 图标格式修复：个别早期包的图标是 CgBI+Adam7 隔行 PNG，iOS 2 的 SpringBoard
@@ -816,13 +847,15 @@ def _do_install_inner(src, conn, respring, work):
     # 不再预先删除旧版本：dpkg 会覆盖升级。预删会导致 scp/dpkg 失败时旧版本直接消失。
     if not check_dpkg_state(conn):
         raise SystemExit(1)
-    conn.put(deb, "/tmp/appsync_app.deb", on_progress=conn.progress)
-    conn.sh("rm -f /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend 2>/dev/null")
+    if not prep_device(conn, serial=getattr(conn, "serial", None)):
+        raise SystemExit("初始化未通过，已停止安装")
+    remote_deb = "/tmp/appsync_" + uuid.uuid4().hex + ".deb"
+    conn.put(deb, remote_deb, on_progress=conn.progress)
 
     pkg = (PREFIX + bundle_id).lower()
     try:
         print("PHASE\t设备安装", flush=True)
-        rc, out = run_detached(conn, "dpkg -i --force-overwrite /tmp/appsync_app.deb")
+        rc, out = run_detached(conn, "dpkg -i %s" % remote_deb, cleanup=remote_deb)
     except ConnError as exc:
         print("", flush=True)
         print("[中断] 安装过程中与设备的连接断开了：%s" % str(exc).splitlines()[0], flush=True)
@@ -841,45 +874,52 @@ def _do_install_inner(src, conn, respring, work):
         print("[失败] 校验未通过：包记录或可执行文件不符，请重连后再试一次", flush=True)
         raise SystemExit(1)
     print("[OK] 安装校验通过（包 %s，文件存在）" % pkg, flush=True)
-    print("PHASE\t完成", flush=True)
 
-    print("[6/6] 刷新桌面", flush=True)
     if respring:
         respring_now(conn)
-    print("完成：%s -> %s%s (%s)" % (src, PREFIX, bundle_id, display), flush=True)
+    print("已安装：%s -> %s%s (%s)" % (src, PREFIX, bundle_id, display), flush=True)
 
 
 def respring_now(conn):
     """刷新应用注册表并重启 SpringBoard（批量操作时只在最后调用一次）"""
-    conn.sh("rm -f /var/mobile/Library/Caches/com.apple.mobile.installation.plist; "
-            "killall -9 SpringBoard 2>/dev/null &")
-    print("已刷新桌面", flush=True)
+    print("PHASE\t刷新桌面", flush=True)
+    rc, out = conn.sh("rm -f /var/mobile/Library/Caches/com.apple.mobile.installation.plist && killall -9 SpringBoard")
+    if rc:
+        raise SystemExit("桌面刷新请求失败：" + out.strip())
+    print("已请求刷新桌面", flush=True)
 
 
-def run_detached(conn, cmd, timeout=180, tag="/tmp/appsync_job"):
-    """在设备上后台执行命令并轮询结果，避免 dpkg 期间的 USB 复位打断会话"""
+def run_detached(conn, cmd, timeout=180, tag=None, cleanup=None):
+    """每次操作使用独立结果文件，超时后后台任务仍可能在运行。"""
+    tag = tag or "/tmp/appsync_job_" + uuid.uuid4().hex
     done = tag + ".done"
     log = tag + ".log"
-    conn.sh("rm -f %s %s" % (done, log))
-    conn.sh("nohup sh -c '%s > %s 2>&1; echo $? > %s' >/dev/null 2>&1 &" % (cmd, log, done))
-    import time
+    job = f"{cmd} > {log} 2>&1; result=$?; "
+    if cleanup:
+        job += "rm -f " + shlex.quote(cleanup) + "; "
+    job += f'echo "$result" > {done}.tmp && mv {done}.tmp {done}'
+    rc, out = conn.sh("nohup sh -c " + shlex.quote(job) + " </dev/null >/dev/null 2>&1 &")
+    if rc:
+        return rc, out
     for _ in range(timeout):
-        rc, out = conn.sh("cat %s 2>/dev/null" % done)
-        txt = out.strip()
-        if txt:
-            try:
-                code = int(txt.splitlines()[0])
-            except ValueError:
-                code = 0
-            _, logtxt = conn.sh("tail -5 %s 2>/dev/null" % log)
-            return code, logtxt
+        rc, out = conn.sh(f"if [ -f {done} ]; then cat {done}; fi")
+        if rc:
+            return rc, out
+        if out.strip():
+            if not re.fullmatch(r"[0-9]{1,3}", out.strip()):
+                return 125, "无法确认后台任务结果：" + out.strip()
+            _, logtxt = conn.sh(f"tail -5 {log} 2>/dev/null")
+            conn.sh(f"rm -f {log} {done}")
+            return int(out.strip()), logtxt
         time.sleep(1)
-    return 124, "(超时)"
+    return 124, "超时，设备端操作可能仍在运行"
 
 
 def do_list(conn):
-    rc, out = conn.sh("dpkg -l | grep '^ii  %s[^ ]' | head -200" % PREFIX)
-    lines = [l for l in out.splitlines() if l.strip().startswith("ii")]
+    rc, out = conn.sh("dpkg -l")
+    if rc or not out.strip():
+        raise SystemExit("读取包列表失败")
+    lines = [line for line in out.splitlines() if re.match(r"^ii\s+app-", line)]
     if not lines:
         print("设备上没有通过本工具安装的应用")
         return
@@ -901,22 +941,26 @@ def do_uninstall(package, conn, respring=True):
     if not package.startswith(PREFIX):
         package = PREFIX + package
     pkg = package.lower()
+    if not re.fullmatch(r"app-[a-z0-9][a-z0-9.+-]*", pkg):
+        raise SystemExit("无效的应用包名")
     if not check_dpkg_state(conn):
         raise SystemExit(1)
-    conn.sh("rm -f /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend 2>/dev/null")
     print("PHASE\t卸载", flush=True)
-    rc, out = run_detached(conn, "dpkg -r --force-depends %s" % pkg)
+    rc, out = run_detached(conn, "dpkg -r %s" % pkg)
     for line in out.strip().splitlines():
         print("   " + line, flush=True)
 
     # 回读确认包记录已消失，不能只看 dpkg 的输出
-    rc2, chk = conn.sh("dpkg -l | grep -c '^ii  %s '" % pkg)
-    still = (chk.strip().splitlines()[-1].strip() if chk.strip() else "0")
-    if rc != 0 or still != "0":
-        print("[失败] 卸载未完成：dpkg 返回 %d，包记录仍为 %s" % (rc, still), flush=True)
-        raise SystemExit(1)
+    if rc:
+        raise SystemExit("卸载未完成：dpkg 返回 %d" % rc)
+    rc, listing = conn.sh("dpkg -l")
+    if rc or not listing.strip():
+        raise SystemExit("无法确认卸载结果：读取包列表失败")
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[1] == pkg and fields[0] not in ("rc", "pn", "un"):
+            raise SystemExit("卸载未完成：包状态为 " + fields[0])
     print("[OK] 已卸载：%s" % pkg, flush=True)
-    print("PHASE\t完成", flush=True)
     if respring:
         respring_now(conn)
 
@@ -924,7 +968,7 @@ def do_uninstall(package, conn, respring=True):
 def main():
     try:
         import applog
-        applog.install("install", ["命令行: %s" % " ".join(sys.argv[1:])])
+        applog.install("install", [])
     except Exception:
         pass
     try:
@@ -976,10 +1020,10 @@ def _main():
     except ConnError as exc:
         print("[失败] 无法连接设备：%s" % str(exc).splitlines()[0], flush=True)
         raise SystemExit(1)
-    if model and model not in SUPPORTED_MODELS:
+    if model not in SUPPORTED_MODELS:
         print("[跳过] 机型 %s 不在支持列表（%s），本工具不做任何改动"
               % (model, " / ".join(SUPPORTED_MODELS)), flush=True)
-        return
+        raise SystemExit(2)
 
     if args.do_init or args.prep:
         print("初始化设备：", flush=True)

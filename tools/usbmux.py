@@ -127,12 +127,10 @@ def forward(device_id, dev_port, local_port, serial=None):
         try:
             cur = device_id
             if serial:
-                try:
-                    fresh = dev_id(serial)
-                    if fresh is not None:
-                        cur = fresh
-                except Exception:
-                    pass
+                cur = dev_id(serial)
+                if cur is None:
+                    conn.close()
+                    continue
             s = socket.create_connection((HOST, PORT), timeout=5)
             net_port = struct.unpack('>H', struct.pack('<H', dev_port))[0]
             send_plist(s, {'MessageType': 'Connect', 'DeviceID': cur,
@@ -159,5 +157,5 @@ if __name__ == '__main__':
                                                     p.get('ProductID')))
     else:
         target = sys.argv[2]
-        dev = int(target) if target.isdigit() else dev_id(target)
-        forward(dev, int(sys.argv[3]), int(sys.argv[4]))
+        dev = int(target) if target.isdigit() and len(target) < 10 else dev_id(target)
+        forward(dev, int(sys.argv[3]), int(sys.argv[4]), None if target.isdigit() and len(target) < 10 else target)
