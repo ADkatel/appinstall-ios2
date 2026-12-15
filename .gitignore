@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+logs/
+hostkey.txt
+state.json
+tools/python/
+*.zip
+.DS_Store
