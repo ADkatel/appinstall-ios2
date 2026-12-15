@@ -66,6 +66,14 @@ python tools\usbmux.py fwd 序列号 22 2223        # 手动起隧道
 6. 打成 app-包名 的 deb，经 SSH 通道传到设备，后台执行 dpkg -i（USB 断线也不会打断安装）
 7. 校验 dpkg 记录和可执行文件，修正属主与存档软链，刷新桌面
 
+### 设备初始化
+
+工具连上设备后会做一次初始化检查，结果按序列号记住（初始化逻辑版本变化或手动点「初始化设备」时会重做）：
+
+- 建立 /var/mobile/Documents（属主 mobile）和 /var/mobile/AppData
+- 检查 sshd 的日志文件与进程
+- 确认 /Library/Keychains 指向 /private/var/Keychains：iOS 2 的 Security.framework 通过这个路径找钥匙串数据库，缺了它所有钥匙串读写都会报 -25291
+
 ### 存档
 
 应用装在 /Applications（User 容器在这类越狱设备上 SpringBoard 会拒绝启动），但数据目录做了软链：
@@ -177,6 +185,14 @@ python tools\usbmux.py fwd serial 22 2223
 5. Reads the original signature, re-signs ad-hoc and rewrites entitlements
 6. Builds an app-bundleid deb, uploads it over the SSH channel and runs dpkg -i detached (a USB drop does not kill the install)
 7. Verifies the dpkg record and executable, fixes ownership and data symlinks, refreshes SpringBoard
+
+### Device initialisation
+
+After connecting, the tool runs an init check and remembers the result per serial number (it is redone when the init logic version changes or you press the init button):
+
+- Creates /var/mobile/Documents (owned by mobile) and /var/mobile/AppData
+- Checks the sshd log file and process
+- Ensures /Library/Keychains points at /private/var/Keychains: iOS 2's Security.framework looks for the keychain database through that path, and without it every keychain call returns -25291
 
 ### Saves
 

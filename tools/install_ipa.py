@@ -50,7 +50,7 @@ SUBPROC_FLAGS = CREATE_NO_WINDOW if os.name == "nt" else 0
 
 FORCE_COMPAT = False   # --force-compat：忽略 MinimumOSVersion 检查
 
-INIT_REV = 1   # 初始化流程版本：改动初始化/安装层时 +1，旧缓存自动失效
+INIT_REV = 2   # 初始化流程版本：改动初始化/安装层时 +1，旧缓存自动失效
 
 # 本工具只针对 iOS 2 世代的四款设备；其它机型连接上不做任何处理
 SUPPORTED_MODELS = ("iPod1,1", "iPod2,1", "iPhone1,1", "iPhone1,2")
@@ -563,13 +563,14 @@ def _state_drop(serial):
 
 
 def _quick_prepared(conn):
-    """轻量校验：两个目录存在且属主是 mobile。"""
+    """轻量校验：两个目录存在且属主是 mobile，钥匙串路径也在。"""
     try:
-        rc, out = conn.sh("ls -ld /var/mobile/Documents /var/mobile/AppData 2>/dev/null")
+        rc, out = conn.sh("ls -ld /var/mobile/Documents /var/mobile/AppData 2>/dev/null; "
+                          "[ -e /Library/Keychains/keychain-2.db ] && echo keychain-ok")
     except ConnError:
         raise
     lines = [l for l in out.splitlines() if "mobile mobile" in l]
-    return len(lines) >= 2
+    return len(lines) >= 2 and "keychain-ok" in out
 
 
 
@@ -634,6 +635,10 @@ def prep_device(conn, verbose=False, serial=None, force=False):
             print("  [重做] 缓存的初始化状态已失效，重新执行", flush=True)
         _state_set(serial, initialized=False)
     steps = [
+        ("修复钥匙串路径",
+         "mkdir -p /Library && [ -e /Library/Keychains/keychain-2.db ] "
+         "|| ln -sfn /private/var/Keychains /Library/Keychains",
+         "[ -e /Library/Keychains/keychain-2.db ] && echo keychain-ok", "keychain-ok"),
         ("建立 HOME 数据目录",
          "mkdir -p /var/mobile/Documents && chown -R mobile:mobile /var/mobile/Documents "
          "&& chmod 755 /var/mobile/Documents",

@@ -32,7 +32,7 @@ def _dec(b):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("AppSync iOS2 v1.1 - 安装 / 卸载工具")
+        self.title("AppSync iOS2 v1.2 - 安装 / 卸载工具")
         self.geometry("800x680")
         self.q = queue.Queue()
         self.log_file = ""
