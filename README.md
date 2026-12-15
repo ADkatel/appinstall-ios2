@@ -1,63 +1,45 @@
-# appinstall-ios2 — iPhone OS 2.x 应用安装工具链
+# appinstall-ios2
 
-> 发行包文件名保持 `AppSync_iOS2.zip` 不变。
+给 iPhone OS 2.x 老设备用的 Windows 应用安装工具。USB 直连（usbmux），不碰 AppSync 补丁，把 IPA 重新做 ad-hoc 签名、打成 deb，再用 dpkg 装到 `/Applications`。
 
-面向 **iPhone OS 2.x（armv6）** 老设备的 Windows 工具：不依赖 AppSync 补丁，用 ad-hoc 签名 + dpkg 直接把 IPA 装进 `/Applications`，并处理好存档目录、图标、版本兼容等老系统坑。
+当前是 **V1** 版本。
 
-支持机型（**只处理这四款**，其它机型连上不碰）：
+---
 
-| 机型 | 标识 |
+## 简体中文
+
+### 支持的设备
+
+只处理下面四款机型，其它机型连上会直接跳过，不做任何改动：
+
+| 机型 | 型号标识 |
 |---|---|
 | iPhone 2G | `iPhone1,1` |
 | iPhone 3G | `iPhone1,2` |
 | iPod touch 1G | `iPod1,1` |
 | iPod touch 2G | `iPod2,1` |
 
-## 特性
+### 下载
 
-- **USB 直连**：走 usbmux（`127.0.0.1:27015`），不需要 Wi-Fi，不需要 OpenSSH 以外的任何设备端组件
-- **ad-hoc 重签名**：内置精简签名器，不需要证书；自动处理 entitlements
-- **批量安装 / 卸载**：多选 IPA 依次处理，最后统一刷新桌面
-- **存档目录修正**：应用的 `Documents/Library/tmp` 软链到 `/var/mobile/AppData/<bundle-id>/`，`/var/mobile/Documents` 归 `mobile` 可写
-- **版本兼容检查**：读取 `MinimumOSVersion`，高于设备系统时拒绝安装（`--force-compat` 可强制）
-- **自动修复隔行图标**：个别早期包的图标是 `CgBI + Adam7` 隔行 PNG，iOS 2 的 SpringBoard 解不了会花屏；打包前自动转成标准非隔行 PNG（像素不变）
-- **界面**：设备列表、隧道心跳自愈、环境检查、可搜索/可排序的应用列表、上传进度条（按阶段显示百分比或滚动）
-- **设备记忆**：初始化状态按序列号记在运行目录的 `state.json`（不进发布 zip），升级工具不会丢
+去 Releases 下载 `AppSync_iOS2.zip`（约 46.5 MB）。里面带了精简 Python 3.9、plink/pscp、OpenSSH deb 和越狱工具，解压后双击 `打开自签工具.bat` 即可使用。
 
-## 目录结构
+仓库 `tools/` 下是同一份源码，想自己跑需要 Python 3.9+（只用标准库），plink/pscp 也在 `tools/` 里。
 
-```
-tools/install_ipa.py      安装器（签名 + 装包 + 存档目录修正 + 兼容检查 + 图标修复）
-tools/appsync_gui.py      图形界面
-tools/iconfix.py          图标 PNG 格式修复（CgBI 隔行 → 标准 PNG）
-tools/ldid_lite.py        精简 ad-hoc 签名器
-tools/usbmux.py           USB 端口转发（usbmux）
-tools/afc2.py             SSH 不通时的文件读取通道（AFC2）
-tools/envcheck.py         环境自检
-tools/applog.py           日志初始化
-tools/plink.exe pscp.exe  PuTTY 工具（Apache/MIT 许可，见文末）
-deb/openssh-ios2*.deb     设备端 OpenSSH 包（装应用的 SSH 通道）
-打开自签工具.bat          启动界面
-docs/jailbreak.md         越狱步骤（redsn0w / QuickPwn / DFU 说明）
-```
+### 使用前准备
 
-> 完整发布包（含精简 Python 3.9、越狱工具、OpenSSH deb）见 GitHub Releases 的 `AppSync_iOS2.zip`；仓库里只放源码和必要依赖。
+1. 越狱设备，步骤见 [docs/jailbreak.md](docs/jailbreak.md)
+2. 安装 `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb`（Cydia、文件管理器或 `dpkg -i` 都行），默认密码 `root / alpine`
+3. 电脑上要有 Apple Mobile Device Service（iTunes 或单独装 Apple Mobile Device Support），`127.0.0.1:27015` 能连上即可。iTunes 10.7 实测最稳，其它版本只要 27015 通就行
 
-## 运行要求
+### 界面操作
 
-- Windows 10/11（x64）
-- **Apple Mobile Device Service**（iTunes 或单独装 Apple Mobile Device Support），`127.0.0.1:27015` 可连接即可；iTunes 10.7 实测最稳
-- Python 3.9+（仅用标准库；发布 zip 内自带精简 Python）
-- 不需要任何第三方 Python 包
+- 选设备 → 选 IPA（可以多选）→ 点「启动 USB 隧道」
+- 隧道建立后点「签名并安装」，多个包依次处理，最后统一刷新桌面
+- 下方是已装应用列表，支持搜索、点表头排序（名称/包名/版本）、Ctrl 多选卸载、双击卸载
+- 安装过程中进度条会显示阶段：解包、签名、打包是滚动条；推送到设备显示 0–100% 的真实百分比；设备端 dpkg 解包是滚动条
+- 「允许不兼容版本」复选框等于命令行 `--force-compat`
 
-## 快速开始
-
-1. 设备越狱（DFU、redsn0w / QuickPwn 步骤见 [docs/jailbreak.md](docs/jailbreak.md)；越狱工具本体在发行包的 `jailbreak/` 里，不随仓库分发）
-2. 安装 `deb/openssh-ios2*.deb`（Cydia / 文件管理器 / `dpkg -i` 均可），默认 `root / alpine`
-3. 双击 `打开自签工具.bat`
-4. 选设备 → 选 IPA（可多选）→ 点「启动 USB 隧道」→ 点「签名并安装」
-
-命令行等价：
+### 命令行
 
 ```
 python tools\install_ipa.py a.ipa b.ipa          # 批量安装
@@ -65,53 +47,205 @@ python tools\install_ipa.py --list               # 列出本工具装的应用
 python tools\install_ipa.py --uninstall app-com.xxx.yyy
 python tools\install_ipa.py --init --force       # 重新初始化设备
 python tools\install_ipa.py --env                # 环境检查
-python tools\install_ipa.py a.ipa --force-compat # 忽略版本检查强制装
-python tools\usbmux.py list                      # 列设备
+python tools\install_ipa.py a.ipa --force-compat # 忽略版本检查
+python tools\usbmux.py list                      # 列出设备
 python tools\usbmux.py fwd <序列号> 22 2223      # 手动起隧道
 ```
 
-## 安装器对一个 IPA 做了什么
+### 对 IPA 做了什么
 
-1. 解包 IPA，读取 `Info.plist`
-2. 读取原签名信息（requirements / entitlements）
-3. 兼容检查：`MinimumOSVersion` 高于设备系统 → 默认拒绝；`--force-compat` 可强制
-4. 移除 `SignerIdentity` / `SignerPkgName` / `CydiaInstalled` 等破解包标记
-5. 图标格式修复：`CgBI + Adam7` 隔行 PNG → 标准非隔行 PNG
-6. ad-hoc 重签名，打成 `app-<bundle-id>` deb，通过 SSH 通道推送到设备，`dpkg -i`（后台执行，防 USB 断线丢失）
-7. 校验 dpkg 记录 + 可执行文件存在；修正属主和存档软链；刷新桌面
+1. 解包，读 `Info.plist`
+2. 兼容检查：`MinimumOSVersion` 高于设备系统就拒绝，除非加 `--force-compat`
+3. 去掉 `SignerIdentity`、`SignerPkgName`、`CydiaInstalled` 这类破解标记
+4. 图标格式修复（见下文）
+5. 读取原签名，重新做 ad-hoc 签名并处理 entitlements
+6. 打成 `app-<bundle-id>` 的 deb，经 SSH 通道传到设备，后台 `dpkg -i`（防止 USB 断线导致安装中断）
+7. 校验 dpkg 记录和可执行文件，修正属主与存档软链，刷新桌面
 
-设备端约束与原因：
+### 存档
 
-- 应用装 `/Applications`（User 容器在这类越狱设备上 SpringBoard 会拒绝启动）
-- **不使用** AppSync 补丁（替换 libmis / MobileInstallation）——实测会导致应用被内核杀、甚至开机黑苹果
-- 部分 IPA 本身就无法启动（取决于二进制），与安装器无关
+应用装在 `/Applications`（User 容器在这类越狱设备上 SpringBoard 会拒绝启动），但数据目录做了软链：
 
-## 图标说明
+```
+/Applications/<App>.app/Documents -> /var/mobile/AppData/<bundle-id>/Documents
+/Applications/<App>.app/Library   -> /var/mobile/AppData/<bundle-id>/Library
+/Applications/<App>.app/tmp       -> /var/mobile/AppData/<bundle-id>/tmp
+```
 
-iOS 2 的 SpringBoard **不做圆角遮罩**，系统图标圆角是烘焙在 PNG 里的。本项目**不改动应用图标的图案**。
+同时把 `/var/mobile/Documents` 的属主设为 `mobile`。这两件事都做了，PvZ 这类游戏才能正常存档；重装只覆盖 `.app`，存档不受影响。
 
-唯一自动处理的是**格式问题**：早期个别 App Store 包的图标是 `CgBI + Adam7` 隔行 PNG，iOS 2 解不了会显示花屏。经统计全设备仅 iBeer、MX Mayhem 两个图标属于这种格式；转换后正常。
+### 实测过的坑
 
-## 设备记忆
+- 早期版本的 AppSync 补丁（替换 libmis / MobileInstallation）不要用：实测会导致 ad-hoc 应用被内核杀掉，甚至会开机黑苹果
+- 应用必须装 `/Applications`，装进 `/var/mobile/Applications/<UUID>/` 的会被 SpringBoard 拒绝启动
+- 不是所有 IPA 都能跑：同一套签名、同一个路径下，有的能启动有的会被内核 SIGKILL，取决于二进制自身
+- `sshd-start.sh` 如果带 CRLF 换行，sshd 会因为 `/dev/null\r` 起不来
+- launchd 的 `StandardErrorPath` 指向目录会导致任务拒绝启动，必须是文件
+- 有些游戏把图标角标写成 0，iOS 2 的 SpringBoard 也会画一个空圆点。这是系统行为，工具不做处理
 
-`state.json` 放在工具运行目录根（`AppSync_iOS2/state.json`），不在 `tools/` 里，也不打进 zip：
+### 图标
 
-- 升级/覆盖 `tools/` 不会丢
-- 不同副本、不同电脑互不干扰
-- 记录里带初始化流程版本号，只有初始化/安装层逻辑改动需要重新初始化
+iOS 2 的 SpringBoard 不做圆角遮罩，系统图标的圆角是烘焙在 PNG 里的。所以本工具**不改应用图标的图案**，方图就让它保持方图。
 
-## 排错
+唯一自动处理的是格式问题：全设备统计下来只有极少数图标是 `CgBI + Adam7` 隔行 PNG（例如 iBeer、MX Mayhem），iOS 2 解码会花屏。安装器打包前会把这类图标转成标准非隔行 PNG，尺寸和像素内容不变。
 
-| 现象 | 处理 |
-|---|---|
-| 连不上设备 | 设备上 `ps ax \| grep sshd`；`cat /var/log/sshd.log` |
-| sshd 起不来 | 脚本 CRLF 换行会导致 `/dev/null\r` 报错，必须用 LF |
-| 端口 22 不通但 2222 通 | 换端口；工具支持 `--local-port` 和备用监听 |
-| SSH 完全不通 | `python tools\afc2.py cat /var/log/sshd.log` 读设备日志 |
-| 应用能玩但没存档 | `python tools\install_ipa.py --init --force`，确认 `/var/mobile/Documents` 属主是 `mobile` |
-| 上传进度 100% 后停一会 | 正常：dpkg 在设备端解包很慢，界面会切到「设备安装」滚动状态 |
-| 图标花屏 | 安装器会自动修隔行 PNG；老应用重装一次即可 |
+### 设备记忆
 
-## 许可
+初始化状态按序列号记在工具运行目录根的 `state.json`（不在 `tools/` 里，也不进发布 zip），升级、覆盖 `tools/` 不会丢；不同副本、不同电脑互不干扰。记录里带初始化流程版本号，只有初始化或安装层逻辑改了才需要重新初始化。
+
+### 日志
+
+`tools/logs/` 下分两种：`gui-*.log`（界面的每条输出）和 `install-*.log`（命令行/安装动作，含执行的命令与返回码）。
+
+### 越狱工具
+
+| 工具 | 适用 | 来源 |
+|---|---|---|
+| redsn0w 0.3 | iPod touch 2G（iPhone 2G/3G 也可用），固件 2.2.1 | GitHub 有归档：[streemline/redsn0w](https://github.com/streemline/redsn0w)，Windows 版在 [`Windows/redsn0w-win_0.3.zip`](https://github.com/streemline/redsn0w/blob/master/Windows/redsn0w-win_0.3.zip) |
+| QuickPwn 2.2.5-2 | iPhone 2G / 3G、iPod touch 1G，固件 2.0.1 ~ 2.2.1 | 没有官方 GitHub 上游（iPhone Dev Team 当年闭源发布，原站已归档）；发布包的 `jailbreak/QuickPwn-2.2.5-2/` 里带了这一版 |
+
+更详细的 DFU 步骤和 redsn0w 注意事项见 [docs/jailbreak.md](docs/jailbreak.md)。
+
+### V1 说明
+
+这是第一个公开版本，内容：
+
+- 安装/卸载、隧道、环境检查（USB 直连）
+- 兼容检查（`--force-compat` 可跳过）
+- 存档目录修正
+- 隔行 CgBI 图标自动转换
+- 界面：搜索、表头排序、多选卸载、分阶段进度条、隧道自动重建
+- 限定只处理上述四款 iOS 2 设备
+- 去掉了写死的设备号和本机路径
+
+仓库里是源码；`AppSync_iOS2.zip` 在 Release 附件里。
+
+### 许可
 
 MIT。`plink.exe` / `pscp.exe` 来自 PuTTY 项目（MIT 许可）。
+
+---
+
+## English
+
+### What this is
+
+A Windows tool for installing IPAs on **iPhone OS 2.x** (armv6) devices. It connects over USB via usbmux (no Wi-Fi needed), ad-hoc signs the app, packs it as a deb, and installs it into `/Applications` with dpkg. No AppSync patch is involved.
+
+**Current release: V1.**
+
+### Supported devices
+
+Only these four models are handled. Any other model is ignored (the tool makes no changes):
+
+| Device | Model ID |
+|---|---|
+| iPhone 2G | `iPhone1,1` |
+| iPhone 3G | `iPhone1,2` |
+| iPod touch 1G | `iPod1,1` |
+| iPod touch 2G | `iPod2,1` |
+
+### Download
+
+Grab `AppSync_iOS2.zip` from Releases (~46.5 MB). It bundles a trimmed Python 3.9, plink/pscp, the OpenSSH deb and the jailbreak tools. Unzip and double-click `打开自签工具.bat`.
+
+The repo's `tools/` folder has the same source. Running from source needs Python 3.9+ (standard library only); plink/pscp are in `tools/` too.
+
+### Before you start
+
+1. Jailbreak the device — see [docs/jailbreak.md](docs/jailbreak.md)
+2. Install `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb` (Cydia, a file manager, or `dpkg -i`). Default login: `root / alpine`
+3. Apple Mobile Device Service must be present on the PC (iTunes or Apple Mobile Device Support alone) and `127.0.0.1:27015` reachable. iTunes 10.7 is the tested combination, but any version that exposes port 27015 works
+
+### GUI
+
+- Pick device → pick IPA(s) → "启动 USB 隧道" (start USB tunnel)
+- Then "签名并安装" (sign and install). Multiple packages are processed in sequence, followed by one SpringBoard refresh
+- Installed apps list supports search, header-click sorting (name / bundle id / version), Ctrl multi-select and double-click to uninstall
+- During install the progress bar switches per stage: indeterminate while unpacking/signing/packing, real percentage while uploading, indeterminate again during dpkg on the device
+- The "允许不兼容版本" checkbox is the same as `--force-compat`
+
+### CLI
+
+```
+python tools\install_ipa.py a.ipa b.ipa
+python tools\install_ipa.py --list
+python tools\install_ipa.py --uninstall app-com.xxx.yyy
+python tools\install_ipa.py --init --force
+python tools\install_ipa.py --env
+python tools\install_ipa.py a.ipa --force-compat
+python tools\usbmux.py list
+python tools\usbmux.py fwd <serial> 22 2223
+```
+
+### What the installer does
+
+1. Extracts the IPA and reads `Info.plist`
+2. Checks `MinimumOSVersion` against the device OS; refuses unless `--force-compat`
+3. Strips `SignerIdentity`, `SignerPkgName`, `CydiaInstalled`
+4. Icon format fix (see below)
+5. Reads the original signature, re-signs ad-hoc and rewrites entitlements
+6. Builds an `app-<bundle-id>` deb, uploads it over the SSH channel, runs `dpkg -i` detached (so a USB drop doesn't kill the install)
+7. Verifies the dpkg record and executable, fixes ownership and data symlinks, refreshes SpringBoard
+
+### Saves
+
+Apps go into `/Applications` (user containers in `/var/mobile/Applications/<UUID>/` are refused by SpringBoard on these jailbroken devices), but data dirs are symlinked:
+
+```
+/Applications/<App>.app/Documents -> /var/mobile/AppData/<bundle-id>/Documents
+/Applications/<App>.app/Library   -> /var/mobile/AppData/<bundle-id>/Library
+/Applications/<App>.app/tmp       -> /var/mobile/AppData/<bundle-id>/tmp
+```
+
+`/var/mobile/Documents` is chowned to `mobile`. Both are required for games like PvZ to keep saves; reinstalling only overwrites the `.app`, saves are untouched.
+
+### Known pitfalls (all observed on hardware)
+
+- Do not use the old AppSync patch (replacing libmis / MobileInstallation). It got ad-hoc apps killed by the kernel and once left a device stuck on the Apple logo
+- Apps must be installed in `/Applications`; user-container installs won't launch
+- Some IPAs simply don't boot (kernel SIGKILL), depending on the binary itself
+- A CRLF `sshd-start.sh` breaks sshd (`/dev/null\r`)
+- launchd's `StandardErrorPath` must be a file, not a directory
+- Some games write a zero icon badge; iOS 2's SpringBoard still draws a dot for it. That's system behaviour and we leave it alone
+
+### Icons
+
+SpringBoard on iOS 2 does not mask icons — the rounded corners are baked into Apple's PNGs. So this project **does not alter icon artwork**; square icons stay square.
+
+The only automatic handling is a format fix: a small number of old App Store icons are `CgBI + Adam7` interlaced PNGs (e.g. iBeer, MX Mayhem), which iOS 2 decodes into garbage. The installer converts those to standard non-interlaced PNGs before packing — same dimensions, same pixels.
+
+### Device state
+
+Per-device init state lives in `state.json` at the tool's root (not inside `tools/`, and not shipped in the zip). Updating or overwriting `tools/` keeps it; separate copies/computers don't interfere. The record carries an init-revision number, so re-initialisation is only needed when that layer changes.
+
+### Logs
+
+`tools/logs/` holds `gui-*.log` (everything from the GUI) and `install-*.log` (installer runs, commands and return codes).
+
+### Jailbreak tools
+
+| Tool | Works on | Where from |
+|---|---|---|
+| redsn0w 0.3 | iPod touch 2G (also iPhone 2G/3G), firmware 2.2.1 | GitHub archive: [streemline/redsn0w](https://github.com/streemline/redsn0w), Windows build at [`Windows/redsn0w-win_0.3.zip`](https://github.com/streemline/redsn0w/blob/master/Windows/redsn0w-win_0.3.zip) |
+| QuickPwn 2.2.5-2 | iPhone 2G / 3G, iPod touch 1G, firmware 2.0.1–2.2.1 | No official GitHub upstream (iPhone Dev Team released it closed-source; the original site is gone). The bundled `jailbreak/QuickPwn-2.2.5-2/` has that build |
+
+DFU steps and redsn0w notes are in [docs/jailbreak.md](docs/jailbreak.md).
+
+### V1 notes
+
+First public release. Includes:
+
+- Install/uninstall, USB tunnel, environment check
+- Version compatibility check (`--force-compat` to override)
+- Save-directory fixes
+- Automatic conversion of interlaced CgBI icons
+- GUI: search, header sorting, multi-uninstall, staged progress bar, tunnel watchdog
+- Restricted to the four iOS 2 devices above
+- Hard-coded device UDIDs and local paths removed
+
+Source is in the repo; `AppSync_iOS2.zip` is attached to the Release.
+
+### License
+
+MIT. `plink.exe` / `pscp.exe` come from the PuTTY project (MIT license).
