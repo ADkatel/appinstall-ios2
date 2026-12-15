@@ -1,4 +1,6 @@
-# AppSync iOS2 — iPhone OS 2.x 应用安装工具链
+# appinstall-ios2 — iPhone OS 2.x 应用安装工具链
+
+> 发行包文件名保持 `AppSync_iOS2.zip` 不变。
 
 面向 **iPhone OS 2.x（armv6）** 老设备的 Windows 工具：不依赖 AppSync 补丁，用 ad-hoc 签名 + dpkg 直接把 IPA 装进 `/Applications`，并处理好存档目录、图标、版本兼容等老系统坑。
 
@@ -36,6 +38,7 @@ tools/applog.py           日志初始化
 tools/plink.exe pscp.exe  PuTTY 工具（Apache/MIT 许可，见文末）
 deb/openssh-ios2*.deb     设备端 OpenSSH 包（装应用的 SSH 通道）
 打开自签工具.bat          启动界面
+docs/jailbreak.md         越狱步骤（redsn0w / QuickPwn / DFU 说明）
 ```
 
 > 完整发布包（含精简 Python 3.9、越狱工具、OpenSSH deb）见 GitHub Releases 的 `AppSync_iOS2.zip`；仓库里只放源码和必要依赖。
@@ -49,7 +52,7 @@ deb/openssh-ios2*.deb     设备端 OpenSSH 包（装应用的 SSH 通道）
 
 ## 快速开始
 
-1. 设备越狱（redsn0w / QuickPwn，见发布包 `jailbreak/`）
+1. 设备越狱（DFU、redsn0w / QuickPwn 步骤见 [docs/jailbreak.md](docs/jailbreak.md)；越狱工具本体在发行包的 `jailbreak/` 里，不随仓库分发）
 2. 安装 `deb/openssh-ios2*.deb`（Cydia / 文件管理器 / `dpkg -i` 均可），默认 `root / alpine`
 3. 双击 `打开自签工具.bat`
 4. 选设备 → 选 IPA（可多选）→ 点「启动 USB 隧道」→ 点「签名并安装」
