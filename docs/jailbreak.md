@@ -2,7 +2,7 @@
 
 ## 中文
 
-本工具链只处理 iPhone OS 2.x 的四款设备：iPhone 2G / 3G、iPod touch 1G / 2G。越狱工具本体不放在仓库里，放在发行包 `AppSync_iOS2.zip` 的 `jailbreak/` 目录下。下面也给出能找到的上游来源。
+本工具链只处理 iPhone OS 2.x 的四款设备：iPhone 2G / 3G、iPod touch 1G / 2G。越狱工具本体不放在仓库里：开源发行包只附带 QuickPwn（网上不好找），redsn0w 是闭源第三方工具，请按上表链接从 GitHub 归档下载。下面也给出能找到的上游来源。
 
 | 工具 | 适用设备 | 固件 | 来源 |
 |---|---|---|---|
@@ -11,7 +11,7 @@
 
 ### A. redsn0w 0.3（iPod touch 2G 2.2.1）
 
-目录：`jailbreak/redsn0w-0.3/`，里面有 `redsn0w.exe`、`libusb0.dll`、`README.txt`，**三个文件必须放在同一目录**。
+目录：私有完整包里的 `jailbreak/redsn0w-0.3/`。开源发行包不含它，请先从上面的链接下载 `redsn0w-win_0.3.zip`，解压得到这个目录。里面有 `redsn0w.exe`、`libusb0.dll`、`README.txt`，**三个文件必须放在同一目录**。
 
 准备：
 
@@ -63,7 +63,7 @@
 
 ## English
 
-This toolchain only handles four iPhone OS 2.x devices: iPhone 2G / 3G and iPod touch 1G / 2G. The jailbreak binaries are not in this repo — they ship in the release zip under `jailbreak/`. Upstream where one exists:
+This toolchain only handles four iPhone OS 2.x devices: iPhone 2G / 3G and iPod touch 1G / 2G. The jailbreak binaries are not in this repo: the open-source release only bundles QuickPwn (hard to find online); redsn0w is a closed-source third-party tool — download it from the GitHub archive link above. Upstream where one exists:
 
 | Tool | Works on | Firmware | Source |
 |---|---|---|---|
@@ -72,7 +72,7 @@ This toolchain only handles four iPhone OS 2.x devices: iPhone 2G / 3G and iPod 
 
 ### redsn0w 0.3 (iPod touch 2G, 2.2.1)
 
-`jailbreak/redsn0w-0.3/` contains `redsn0w.exe`, `libusb0.dll` and `README.txt` — keep all three together.
+`jailbreak/redsn0w-0.3/` exists in the private full package. The open-source release omits it — download `redsn0w-win_0.3.zip` from the link above first and unzip it into that folder. It contains `redsn0w.exe`, `libusb0.dll` and `README.txt` — keep all three together.
 
 Prep:
 

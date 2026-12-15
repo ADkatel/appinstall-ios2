@@ -27,7 +27,7 @@ iPhone OS 2.x 的内核对代码签名查得很严：签名不对或没签名的
 
 ### 下载
 
-去 Releases 下载 `AppSync_iOS2.zip`（约 46.5 MB）。里面带了精简 Python 3.9、plink/pscp、OpenSSH deb 和越狱工具，解压后双击 `打开自签工具.bat` 即可使用。版本说明也写在 Releases 页面里。
+去 Releases 下载对应版本的 `AppSync_iOS2_<版本>.zip`（本次为 `AppSync_iOS2_v1.zip`，约 46.5 MB）。里面带了精简 Python 3.9、plink/pscp、OpenSSH deb 和 QuickPwn；redsn0w 不在开源包内，请从下面「越狱工具」的上游链接获取。解压后双击 `打开自签工具.bat` 即可使用。版本说明也写在 Releases 页面里。
 
 仓库 `tools/` 下是同一份源码，想自己跑需要 Python 3.9+（只用标准库），plink/pscp 也在 `tools/` 里。
 
@@ -102,9 +102,9 @@ iOS 2 的 SpringBoard 不做圆角遮罩，系统图标的圆角是烘焙在 PNG
 | 工具 | 适用 | 来源 |
 |---|---|---|
 | redsn0w 0.3 | iPod touch 2G（iPhone 2G/3G 也可用），固件 2.2.1 | GitHub 有归档：[streemline/redsn0w](https://github.com/streemline/redsn0w)，Windows 版在 [`Windows/redsn0w-win_0.3.zip`](https://github.com/streemline/redsn0w/blob/master/Windows/redsn0w-win_0.3.zip) |
-| QuickPwn 2.2.5-2 | iPhone 2G / 3G、iPod touch 1G，固件 2.0.1 ~ 2.2.1 | 没有官方 GitHub 上游（iPhone Dev Team 当年闭源发布，原站已归档）；发布包的 `jailbreak/QuickPwn-2.2.5-2/` 里带了这一版 |
+| QuickPwn 2.2.5-2 | iPhone 2G / 3G、iPod touch 1G，固件 2.0.1 ~ 2.2.1 | 没有官方 GitHub 上游（iPhone Dev Team 当年闭源发布，原站已归档）；网上不好找，所以随开源发行包附带（`jailbreak/QuickPwn-2.2.5-2/`） |
 
-更详细的 DFU 步骤和 redsn0w 注意事项见 [docs/jailbreak.md](docs/jailbreak.md)。
+redsn0w 是闭源第三方工具，不随开源包分发，按上表链接下载。更详细的 DFU 步骤和注意事项见 [docs/jailbreak.md](docs/jailbreak.md)。
 
 ### 许可
 
@@ -137,7 +137,7 @@ Only these four models are handled. Any other model is ignored (the tool makes n
 
 ### Download
 
-Grab `AppSync_iOS2.zip` from Releases (~46.5 MB). It bundles a trimmed Python 3.9, plink/pscp, the OpenSSH deb and the jailbreak tools. Unzip and double-click `打开自签工具.bat`. Release notes live on the Releases page.
+Grab the versioned `AppSync_iOS2_<version>.zip` from Releases (this release: `AppSync_iOS2_v1.zip`, ~46.5 MB). It bundles a trimmed Python 3.9, plink/pscp, the OpenSSH deb and QuickPwn; redsn0w is not in the open-source package — get it from the upstream link under "Jailbreak tools" below. Unzip and double-click `打开自签工具.bat`. Release notes live on the Releases page.
 
 The repo's `tools/` folder has the same source. Running from source needs Python 3.9+ (standard library only); plink/pscp are in `tools/` too.
 
@@ -212,9 +212,9 @@ Per-device init state lives in `state.json` at the tool's root (not inside `tool
 | Tool | Works on | Where from |
 |---|---|---|
 | redsn0w 0.3 | iPod touch 2G (also iPhone 2G/3G), firmware 2.2.1 | GitHub archive: [streemline/redsn0w](https://github.com/streemline/redsn0w), Windows build at [`Windows/redsn0w-win_0.3.zip`](https://github.com/streemline/redsn0w/blob/master/Windows/redsn0w-win_0.3.zip) |
-| QuickPwn 2.2.5-2 | iPhone 2G / 3G, iPod touch 1G, firmware 2.0.1–2.2.1 | No official GitHub upstream (iPhone Dev Team released it closed-source; the original site is gone). The bundled `jailbreak/QuickPwn-2.2.5-2/` has that build |
+| QuickPwn 2.2.5-2 | iPhone 2G / 3G, iPod touch 1G, firmware 2.0.1–2.2.1 | No official GitHub upstream (iPhone Dev Team released it closed-source; the original site is gone). Hard to find online, so it ships with the open-source release (`jailbreak/QuickPwn-2.2.5-2/`) |
 
-DFU steps and redsn0w notes are in [docs/jailbreak.md](docs/jailbreak.md).
+redsn0w is a closed-source third-party tool and is not redistributed in the open-source package — download it from the link above. DFU steps and notes are in [docs/jailbreak.md](docs/jailbreak.md).
 
 ### License
 
