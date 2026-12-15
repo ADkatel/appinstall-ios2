@@ -32,7 +32,7 @@
 越狱之后：
 
 - 默认 root 密码 `alpine`
-- 接着装 `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb`（Cydia 本地安装 / 丢进 `/var/root/Media/Cydia/AutoInstall/` 后重启 / `dpkg -i` 都行）
+- 接着装 `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb`。最省事的做法是用爱思助手（i4Tools）的文件管理把 deb 拷进 `/var/root/Media/Cydia/AutoInstall/`，重启后自动安装；Cydia 本地安装或 `dpkg -i` 也行
 - SSH 通了才能用安装器
 
 ### B. QuickPwn 2.2.5-2
@@ -93,7 +93,7 @@ Steps:
 Afterwards:
 
 - Default root password is `alpine`
-- Install `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb` (Cydia local install, drop into `/var/root/Media/Cydia/AutoInstall/` + reboot, or `dpkg -i`)
+- Install `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb`. The easiest route is to copy the deb into `/var/root/Media/Cydia/AutoInstall/` with 爱思助手 (i4Tools) and reboot — it installs on boot. Cydia local install or `dpkg -i` also work
 - The installer needs SSH working
 
 ### QuickPwn 2.2.5-2

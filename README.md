@@ -1,8 +1,14 @@
 # appinstall-ios2
 
-给 iPhone OS 2.x 老设备用的 Windows 应用安装工具。USB 直连（usbmux），不碰 AppSync 补丁，把 IPA 重新做 ad-hoc 签名、打成 deb，再用 dpkg 装到 `/Applications`。
+iPhone OS 2.x 的内核对代码签名查得很严：签名不对或没签名的二进制，加载时会被内核直接杀掉。这个系统上又没有可靠的应用放行机制——老 AppSync 补丁要替换 libmis / MobileInstallation，实测会把 ad-hoc 应用杀掉，甚至开机黑苹果。所以第三方应用只能走“固化”的方式：在电脑上重新做 ad-hoc 签名、打成 deb，用 dpkg 装进 `/Applications`；**安装和卸载都得连着电脑**，设备上不提供另一条路。
 
-当前是 **V1** 版本。
+这个工具就是干这件事的：USB 直连设备，签名、打包、安装、卸载一条龙。
+
+## 前置条件（先看这段）
+
+1. **设备已越狱**——步骤见 [docs/jailbreak.md](docs/jailbreak.md)
+2. **设备上装了 OpenSSH 插件**，即 `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb`（安装器全程走 SSH，这是唯一通道）。常见做法是用爱思助手（i4Tools）把 deb 丢进 `/var/root/Media/Cydia/AutoInstall/` 然后重启，设备会自动装好；Cydia 本地安装、`dpkg -i` 也行。默认账号 `root / alpine`
+3. **电脑上有 Apple Mobile Device Service**（iTunes 或单独装 Apple Mobile Device Support）。iTunes 10.7 和 12 都可以，实际上**与 iTunes 版本无关**，只看 `127.0.0.1:27015` 能不能连上
 
 ---
 
@@ -21,15 +27,9 @@
 
 ### 下载
 
-去 Releases 下载 `AppSync_iOS2.zip`（约 46.5 MB）。里面带了精简 Python 3.9、plink/pscp、OpenSSH deb 和越狱工具，解压后双击 `打开自签工具.bat` 即可使用。
+去 Releases 下载 `AppSync_iOS2.zip`（约 46.5 MB）。里面带了精简 Python 3.9、plink/pscp、OpenSSH deb 和越狱工具，解压后双击 `打开自签工具.bat` 即可使用。版本说明也写在 Releases 页面里。
 
 仓库 `tools/` 下是同一份源码，想自己跑需要 Python 3.9+（只用标准库），plink/pscp 也在 `tools/` 里。
-
-### 使用前准备
-
-1. 越狱设备，步骤见 [docs/jailbreak.md](docs/jailbreak.md)
-2. 安装 `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb`（Cydia、文件管理器或 `dpkg -i` 都行），默认密码 `root / alpine`
-3. 电脑上要有 Apple Mobile Device Service（iTunes 或单独装 Apple Mobile Device Support），`127.0.0.1:27015` 能连上即可。iTunes 10.7 实测最稳，其它版本只要 27015 通就行
 
 ### 界面操作
 
@@ -106,20 +106,6 @@ iOS 2 的 SpringBoard 不做圆角遮罩，系统图标的圆角是烘焙在 PNG
 
 更详细的 DFU 步骤和 redsn0w 注意事项见 [docs/jailbreak.md](docs/jailbreak.md)。
 
-### V1 说明
-
-这是第一个公开版本，内容：
-
-- 安装/卸载、隧道、环境检查（USB 直连）
-- 兼容检查（`--force-compat` 可跳过）
-- 存档目录修正
-- 隔行 CgBI 图标自动转换
-- 界面：搜索、表头排序、多选卸载、分阶段进度条、隧道自动重建
-- 限定只处理上述四款 iOS 2 设备
-- 去掉了写死的设备号和本机路径
-
-仓库里是源码；`AppSync_iOS2.zip` 在 Release 附件里。
-
 ### 许可
 
 MIT。`plink.exe` / `pscp.exe` 来自 PuTTY 项目（MIT 许可）。
@@ -128,11 +114,15 @@ MIT。`plink.exe` / `pscp.exe` 来自 PuTTY 项目（MIT 许可）。
 
 ## English
 
-### What this is
+iPhone OS 2.x enforces code signing strictly: an unsigned or mis-signed binary gets killed by the kernel when it is loaded. And there is no reliable app-allowance mechanism on this system — the old AppSync patch (replacing libmis / MobileInstallation) got ad-hoc apps killed and once left a device stuck on the Apple logo. So third-party apps have to be "baked in": re-signed ad-hoc on a PC, packed as a deb and installed into `/Applications` with dpkg. **Installing and uninstalling both require the PC**; the device itself gives you no other route.
 
-A Windows tool for installing IPAs on **iPhone OS 2.x** (armv6) devices. It connects over USB via usbmux (no Wi-Fi needed), ad-hoc signs the app, packs it as a deb, and installs it into `/Applications` with dpkg. No AppSync patch is involved.
+This tool does that job over USB: sign, pack, install, uninstall.
 
-**Current release: V1.**
+### Prerequisites (read first)
+
+1. **The device is jailbroken** — see [docs/jailbreak.md](docs/jailbreak.md)
+2. **The OpenSSH plugin is installed**, i.e. `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb` (the installer works entirely over SSH; this is the only channel). A common way is to drop the deb into `/var/root/Media/Cydia/AutoInstall/` with 爱思助手 (i4Tools) and reboot — it installs automatically. Cydia local install or `dpkg -i` also work. Default login `root / alpine`
+3. **Apple Mobile Device Service is running on the PC** (iTunes, or Apple Mobile Device Support alone). Both iTunes 10.7 and 12 work — it is **independent of the iTunes version**, all that matters is `127.0.0.1:27015` being reachable
 
 ### Supported devices
 
@@ -147,15 +137,9 @@ Only these four models are handled. Any other model is ignored (the tool makes n
 
 ### Download
 
-Grab `AppSync_iOS2.zip` from Releases (~46.5 MB). It bundles a trimmed Python 3.9, plink/pscp, the OpenSSH deb and the jailbreak tools. Unzip and double-click `打开自签工具.bat`.
+Grab `AppSync_iOS2.zip` from Releases (~46.5 MB). It bundles a trimmed Python 3.9, plink/pscp, the OpenSSH deb and the jailbreak tools. Unzip and double-click `打开自签工具.bat`. Release notes live on the Releases page.
 
 The repo's `tools/` folder has the same source. Running from source needs Python 3.9+ (standard library only); plink/pscp are in `tools/` too.
-
-### Before you start
-
-1. Jailbreak the device — see [docs/jailbreak.md](docs/jailbreak.md)
-2. Install `deb/openssh-ios2_6.7p1-2_iphoneos-arm.deb` (Cydia, a file manager, or `dpkg -i`). Default login: `root / alpine`
-3. Apple Mobile Device Service must be present on the PC (iTunes or Apple Mobile Device Support alone) and `127.0.0.1:27015` reachable. iTunes 10.7 is the tested combination, but any version that exposes port 27015 works
 
 ### GUI
 
@@ -231,20 +215,6 @@ Per-device init state lives in `state.json` at the tool's root (not inside `tool
 | QuickPwn 2.2.5-2 | iPhone 2G / 3G, iPod touch 1G, firmware 2.0.1–2.2.1 | No official GitHub upstream (iPhone Dev Team released it closed-source; the original site is gone). The bundled `jailbreak/QuickPwn-2.2.5-2/` has that build |
 
 DFU steps and redsn0w notes are in [docs/jailbreak.md](docs/jailbreak.md).
-
-### V1 notes
-
-First public release. Includes:
-
-- Install/uninstall, USB tunnel, environment check
-- Version compatibility check (`--force-compat` to override)
-- Save-directory fixes
-- Automatic conversion of interlaced CgBI icons
-- GUI: search, header sorting, multi-uninstall, staged progress bar, tunnel watchdog
-- Restricted to the four iOS 2 devices above
-- Hard-coded device UDIDs and local paths removed
-
-Source is in the repo; `AppSync_iOS2.zip` is attached to the Release.
 
 ### License
 
