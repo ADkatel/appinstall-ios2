@@ -858,9 +858,13 @@ def _do_install_inner(src, conn, respring, work):
     conn.put(deb, remote_deb, on_progress=conn.progress)
 
     pkg = (PREFIX + bundle_id).lower()
+    # 老设备解包大包很慢：按 deb 体积给足时间（1800 秒起步，每 MB 再加 4 秒）
+    deb_mb = os.path.getsize(deb) / (1024.0 * 1024.0)
+    install_timeout = max(1800, int(deb_mb * 4))
     try:
         print("PHASE\t设备安装", flush=True)
-        rc, out = run_detached(conn, "dpkg -i %s" % remote_deb, cleanup=remote_deb)
+        rc, out = run_detached(conn, "dpkg -i %s" % remote_deb, cleanup=remote_deb,
+                               timeout=install_timeout)
     except ConnError as exc:
         print("", flush=True)
         print("[中断] 安装过程中与设备的连接断开了：%s" % str(exc).splitlines()[0], flush=True)
@@ -870,6 +874,10 @@ def _do_install_inner(src, conn, respring, work):
         raise SystemExit(1)
     for line in out.strip().splitlines():
         print("   " + line, flush=True)
+    if rc == 124:
+        print("[超时] 等待设备端 dpkg 超过 %d 秒，设备上的安装可能仍在继续。" % install_timeout, flush=True)
+        print("       等一会儿点「刷新列表」确认；如果没有装好，再安装一次即可（dpkg 可覆盖）。", flush=True)
+        raise SystemExit(1)
     if rc != 0:
         print("[失败] dpkg 返回 %d，安装未完成（设备端可能半安装，重跑一次安装即可覆盖）" % rc, flush=True)
         raise SystemExit(1)
@@ -894,8 +902,8 @@ def respring_now(conn):
     print("已请求刷新桌面", flush=True)
 
 
-def run_detached(conn, cmd, timeout=180, tag=None, cleanup=None):
-    """每次操作使用独立结果文件，超时后后台任务仍可能在运行。"""
+def run_detached(conn, cmd, timeout=1800, tag=None, cleanup=None):
+    """每次操作使用独立结果文件，超时（秒）后后台任务仍可能在运行。"""
     tag = tag or "/tmp/appsync_job_" + uuid.uuid4().hex
     done = tag + ".done"
     log = tag + ".log"
@@ -951,7 +959,7 @@ def do_uninstall(package, conn, respring=True):
     if not check_dpkg_state(conn):
         raise SystemExit(1)
     print("PHASE\t卸载", flush=True)
-    rc, out = run_detached(conn, "dpkg -r %s" % pkg)
+    rc, out = run_detached(conn, "dpkg -r %s" % pkg, timeout=900)
     for line in out.strip().splitlines():
         print("   " + line, flush=True)
 
