@@ -2,7 +2,7 @@
 
 [中文](README.md) | [English](README.en.md)
 
-面向 iPhone OS 2.x 的 Windows 应用安装工具。通过 USB 隧道连接已越狱设备，对 IPA 执行 ad-hoc 重签名、打包为 deb，再由设备端 `dpkg` 安装至 `/Applications`。
+面向 iPhone OS 2.x 的 Windows 应用安装工具。通过 USB 隧道连接已越狱设备，对 IPA 执行 ad-hoc 重签名、打包为 deb，再由设备端 `dpkg` 安装。应用本体放在 `/private/var` 大分区，`/Applications` 下放一个指过去的软链入口。
 
 ## 项目状态
 
@@ -12,7 +12,7 @@
 | 支持设备 | iPhone 2G、iPhone 3G、iPod touch 1G、iPod touch 2G |
 | 主机环境 | Windows；发布包内置精简 Python 3.9、plink 与 pscp |
 | 设备连接 | usbmux / USB 隧道至 SSH（默认 `root` / `alpine`） |
-| 安装位置 | `/Applications` |
+| 安装位置 | `/private/var/mobile/AppData/<包名>/`（`/Applications` 下为入口软链） |
 | 当前版本 | 见 [Releases](https://github.com/ADkatel/appinstall-ios2/releases) |
 | 许可 | MIT |
 
@@ -30,7 +30,7 @@ iPhone OS 2.x 内核对代码签名执行严格校验：未签名或签名无效
 Windows PC
   -> usbmux / USB 隧道 -> SSH
   -> IPA 解析 -> 兼容性检查 -> ad-hoc 重签名 -> deb 打包
-  -> 上传至设备 -> dpkg -i -> /Applications
+  -> 上传至设备 -> dpkg -i -> /private/var/mobile/AppData/<包名>/（/Applications 下软链）
 ```
 
 ## 前置条件
@@ -65,12 +65,14 @@ Windows PC
 - 下方已安装应用列表支持搜索、点击表头排序（应用名称、包名、版本）、Ctrl 多选卸载，以及双击卸载。
 - 进度条按阶段切换：解包、签名与打包阶段为滚动条；上传至设备阶段显示 0–100 的真实百分比；设备端 `dpkg` 解包阶段再次切换为滚动条。
 - “允许不兼容版本”复选框等同于命令行参数 `--force-compat`。
+- 设备下拉框下面会显示设备摘要：机型、iOS 版本、系统分区与应用分区剩余空间（启动 USB 隧道后刷新）。
 
 ## 命令行
 
 ```text
 python tools\install_ipa.py a.ipa b.ipa          # 批量安装
 python tools\install_ipa.py --list               # 列出本工具安装的应用
+python tools\install_ipa.py --info               # 显示设备摘要（机型 / iOS 版本 / 分区剩余空间）
 python tools\install_ipa.py --uninstall app-com.xxx.yyy
 python tools\install_ipa.py --init --force       # 重新初始化设备
 python tools\install_ipa.py --env                # 环境检查
@@ -86,7 +88,7 @@ python tools\usbmux.py fwd 序列号 22 2223        # 手动建立隧道
 3. 移除 `SignerIdentity`、`SignerPkgName`、`CydiaInstalled` 等标记。
 4. 修复图标格式（见“图标处理”）。
 5. 读取原始签名，重新执行 ad-hoc 签名并处理 entitlements。
-6. 生成 `app-<包名>` 的 deb，经 SSH 通道上传至设备，并在后台执行 `dpkg -i`。USB 连接中断不会打断设备端的安装进程。
+6. 生成 `app-<包名>` 的 deb（实体放 `/private/var` 大分区，`/Applications` 下由 postinst 建软链）；推送前先读设备摘要并检查应用分区剩余空间，不够就直接报出来。经 SSH 通道上传至设备，并在后台执行 `dpkg -i`。USB 连接中断不会打断设备端的安装进程。
 7. 校验 `dpkg` 记录与可执行文件，修正属主及存档符号链接，最后刷新 SpringBoard。
 
 ## 设备初始化
@@ -99,15 +101,17 @@ python tools\usbmux.py fwd 序列号 22 2223        # 手动建立隧道
 
 ## 数据与存档
 
-应用安装至 `/Applications`；在该类越狱设备上，SpringBoard 会拒绝从用户容器目录启动应用。应用数据目录通过符号链接持久化：
+iPhone OS 2.x 的闪存分两个区：系统分区 `/` 只有 500 MB（iPhone 3G 2.2.1 刷完只剩约 13 MB），大头的空间在用户数据分区 `/private/var`。应用本体现在放在大分区，`/Applications` 下只放一个指过去的软链——SpringBoard 仍从 `/Applications` 扫描；直接装进 `/var/mobile/Applications` 容器会被当成 User 应用重复注册、拒绝启动：
 
 ```text
+/private/var/mobile/AppData/<包名>/App.app               应用本体
+/Applications/App.app -> /private/var/mobile/AppData/<包名>/App.app   入口软链
 /Applications/App.app/Documents -> /var/mobile/AppData/<包名>/Documents
 /Applications/App.app/Library   -> /var/mobile/AppData/<包名>/Library
 /Applications/App.app/tmp       -> /var/mobile/AppData/<包名>/tmp
 ```
 
-初始化时还会将 `/var/mobile/Documents` 的属主设为 `mobile`。部分游戏（例如 PvZ）依赖上述两项条件才能正常存档。重装仅覆盖 `.app`，不会影响存档。
+初始化时还会将 `/var/mobile/Documents` 的属主设为 `mobile`。部分游戏（例如 PvZ）依赖上述两项条件才能正常存档。重装仅覆盖 `.app`，不会影响存档。安装前会打印设备摘要（机型 / iOS 版本 / 两个分区剩余空间）并预检应用解压后是否放得下。
 
 ## 图标处理
 
@@ -127,7 +131,7 @@ iOS 2 的 SpringBoard 不执行圆角遮罩；系统图标的圆角已烘焙在 
 ## 已知限制与实机问题
 
 - **不建议使用替换 `libmis` 或 `MobileInstallation` 的 AppSync 补丁。** 实机测试中，该补丁会导致 ad-hoc 应用被内核终止，严重时设备会停留在 Apple logo。
-- 应用必须安装至 `/Applications`；安装到 `/var/mobile/Applications/<UUID>` 这类容器目录时，SpringBoard 会拒绝启动。
+- 应用本体要放 `/private/var` 大分区，`/Applications` 下放入口软链；直接安装到 `/var/mobile/Applications/<UUID>` 这类容器目录时，SpringBoard 会把它当成 User 应用重复注册并拒绝启动。
 - 签名与安装路径一致的情况下，不同 IPA 的可执行性仍可能不同；部分二进制会被内核以 `SIGKILL` 终止，具体取决于二进制自身。
 - `sshd-start.sh` 使用 CRLF 换行会导致 `sshd` 无法启动（`/dev/null` 后多出 `\r`）。
 - `launchd` 的 `StandardErrorPath` 必须指向文件；指向目录会导致任务拒绝启动。

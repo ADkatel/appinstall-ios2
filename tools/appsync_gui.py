@@ -32,7 +32,7 @@ def _dec(b):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("AppSync iOS2 v1.3 - 安装 / 卸载工具")
+        self.title("AppSync iOS2 v1.4 - 安装 / 卸载工具")
         self.geometry("800x680")
         self.q = queue.Queue()
         self.log_file = ""
@@ -78,6 +78,8 @@ class App(tk.Tk):
         self.show_pw = tk.BooleanVar(value=False)
         ttk.Checkbutton(top, text="显示密码", variable=self.show_pw,
                         command=self.toggle_pw).grid(row=3, column=2, sticky="w", padx=4)
+        self.devinfo_label = ttk.Label(top, text="设备信息：启动 USB 隧道后显示", foreground="#555")
+        self.devinfo_label.grid(row=4, column=0, columnspan=4, sticky="w", padx=6, pady=(0, 4))
         top.columnconfigure(1, weight=1)
 
         mid = ttk.LabelFrame(self, text="2. 操作")
@@ -282,6 +284,7 @@ class App(tk.Tk):
                     self.tunnel_started = True
                     self.tunnel_label.configure(text="隧道：运行中（SSH 已连通）", foreground="#070")
                     self.say("[OK] SSH 已连通，设备数据目录将自动修正")
+                    self._show_device_info(port, serial)
                     self._run(["--init"])
                 else:
                     self.tunnel_started = False
@@ -320,6 +323,23 @@ class App(tk.Tk):
                 pass
             time.sleep(1.5)
         return False
+
+    def _show_device_info(self, port, serial):
+        """在设备信息标签里显示 机型 / iOS 版本 / 根分区剩余空间。"""
+        cmd = [sys.executable, INSTALLER, "--info", "--local-port", str(port),
+               "--password", self.pw_var.get()]
+        if serial:
+            cmd += ["--serial", serial]
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        try:
+            r = subprocess.run(cmd, capture_output=True, env=env, creationflags=SUBPROC_FLAGS)
+            txt = _dec(r.stdout + r.stderr).strip()
+            txt = " ".join(x.strip() for x in txt.splitlines() if x.strip())
+            if txt:
+                self.say(txt)
+                self.after(0, lambda t=txt: self.devinfo_label.configure(text=t))
+        except Exception as e:
+            self.say("读取设备信息失败：%s" % e)
 
     # ---------------- 进度显示 ----------------
     def _phase(self, text, value=0, busy=False):

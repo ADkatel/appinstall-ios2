@@ -325,11 +325,13 @@ def _tar_dir(root):
     return buf.getvalue()
 
 
-def _ctrl_tar(control, postinst=None):
+def _ctrl_tar(control, postinst=None, postrm=None):
     buf = io.BytesIO()
     items = [("./control", control.encode(), 0o644)]
     if postinst:
         items.append(("./postinst", postinst.encode(), 0o755))
+    if postrm:
+        items.append(("./postrm", postrm.encode(), 0o755))
     with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.GNU_FORMAT) as t:
         for name, d, mode in items:
             ti = tarfile.TarInfo(name)
@@ -344,7 +346,11 @@ def _ctrl_tar(control, postinst=None):
 
 def build_deb(app_dir, bundle_id, display_name, version, out_path, exe_name=None):
     stage = tempfile.mkdtemp(prefix="deb_")
-    apps_dir = os.path.join(stage, "Applications")
+    # 应用本体放 /private/var 大分区（8GB 机型这里 7GB 空），不放 500MB 的
+    # 系统分区 /。目录不选 /var/mobile/Applications：SpringBoard 会把它当成
+    # User 应用再注册一遍，导致同一个 bundle id 在 System/User 里出现两条。
+    # 由 postinst 在 /Applications 建软链指回来，SpringBoard 照旧只从那里扫。
+    apps_dir = os.path.join(stage, "private", "var", "mobile", "AppData", bundle_id)
     os.makedirs(apps_dir, exist_ok=True)
     target = os.path.join(apps_dir, os.path.basename(app_dir))
     shutil.copytree(app_dir, target)
@@ -377,9 +383,10 @@ def build_deb(app_dir, bundle_id, display_name, version, out_path, exe_name=None
     ) % (pkg_name, display_name, safe_version, max(1, total // 1024), display_name)
     app_base = os.path.basename(app_dir)
     data_dir = "/private/var/mobile/AppData/%s" % bundle_id
+    app_path = "/private/var/mobile/AppData/%s/%s" % (bundle_id, app_base)
     postinst = f"""#!/bin/sh
 set -e
-APP={shlex.quote('/Applications/' + app_base)}
+APP={shlex.quote(app_path)}
 DATA={shlex.quote(data_dir)}
 mkdir -p "$DATA/Documents" "$DATA/Library" "$DATA/tmp"
 chmod 755 "$DATA" "$DATA/Documents" "$DATA/Library" "$DATA/tmp"
@@ -416,12 +423,29 @@ for d in Documents Library tmp; do
     test -d "$src"
     chown -h mobile:mobile "$src"
 done
+chown mobile:mobile "$(dirname "$APP")"
 chown -R mobile:mobile "$DATA" "$APP"
+LINK={shlex.quote('/Applications/' + app_base)}
+# SpringBoard 照旧从 /Applications 扫描：这里放一个指向大分区实体的软链
+if [ -L "$LINK" ]; then
+    rm -f "$LINK"
+elif [ -e "$LINK" ]; then
+    rm -rf "$LINK"
+fi
+ln -s "$APP" "$LINK"
+chown -h mobile:mobile "$LINK"
+"""
+    postrm = f"""#!/bin/sh
+LINK={shlex.quote('/Applications/' + app_base)}
+if [ -L "$LINK" ]; then
+    rm -f "$LINK"
+fi
+exit 0
 """
     with open(out_path, "wb") as f:
         f.write(b"!<arch>\n")
         f.write(_ar("debian-binary", b"2.0\n"))
-        f.write(_ar("control.tar.gz", _ctrl_tar(control, postinst)))
+        f.write(_ar("control.tar.gz", _ctrl_tar(control, postinst, postrm)))
         f.write(_ar("data.tar.gz", _tar_dir(stage)))
     shutil.rmtree(stage, ignore_errors=True)
     return out_path
@@ -616,6 +640,59 @@ def device_ios_version(conn):
             break
     conn._ios_version = ver
     return ver
+
+
+MODEL_LABELS = {
+    "iPhone1,1": "iPhone 2G",
+    "iPhone1,2": "iPhone 3G",
+    "iPod1,1": "iPod touch 1G",
+    "iPod2,1": "iPod touch 2G",
+}
+
+
+def device_free_kb(conn, path="/"):
+    """指定路径所在文件系统的剩余空间，单位 KB；读不到返回 None。"""
+    rc, out = conn.sh("df -k " + shlex.quote(path))
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[0].startswith("/dev/"):
+            try:
+                return int(parts[-3])
+            except ValueError:
+                pass
+    return None
+
+
+def device_label(conn):
+    """给用户看的设备摘要：机型 + iOS 版本 + 两个分区剩余空间。"""
+    model = device_model(conn)
+    name = MODEL_LABELS.get(model, "")
+    head = "%s (%s)" % (name, model) if name else model
+    parts = [head]
+    ver = device_ios_version(conn)
+    if ver:
+        parts.append("iOS " + ver)
+    sys_kb = device_free_kb(conn, "/")
+    if sys_kb is not None:
+        parts.append("系统分区余 %.1f MB" % (sys_kb / 1024.0))
+    app_kb = device_free_kb(conn, "/private/var")
+    if app_kb is not None:
+        parts.append("应用分区余 %.1f GB" % (app_kb / 1048576.0))
+    return " / ".join(parts)
+
+
+def dir_size_kb(path, skip_top=()):
+    total = 0
+    base = os.path.abspath(path)
+    for root, dirs, files in os.walk(path):
+        if os.path.abspath(root) == base and skip_top:
+            dirs[:] = [d for d in dirs if d not in skip_top]
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return (total + 1023) // 1024
 
 
 
@@ -847,8 +924,20 @@ def _do_install_inner(src, conn, respring, work):
 
     print("[5/6] 推送到设备", flush=True)
     print("PHASE\t推送", flush=True)
+
+    # 应用分区空间预检：应用现在装在 /private/var（大分区）上；
+    # 系统分区 / 只有 500MB，放系统自带的 /Applications，不再往那里塞第三方应用。
+    app_kb = dir_size_kb(app, ("Documents", "Library", "tmp"))
+    free_kb = device_free_kb(conn, "/private/var")
+    if free_kb is not None and free_kb < app_kb + 1024:
+        print("   [失败] 应用分区（/private/var）空间不足：应用解压后约 %.1f MB，只剩 %.1f MB。"
+              % (app_kb / 1024.0, free_kb / 1024.0), flush=True)
+        print("          请先在设备上卸载不用的应用腾出空间再试。", flush=True)
+        print("          本次未向设备推送任何文件，设备未被改动。", flush=True)
+        raise SystemExit(5)
+
     app_name = os.path.basename(app)
-    remote_app = "/Applications/" + app_name
+    remote_app = "/private/var/mobile/AppData/%s/%s" % (bundle_id, app_name)
     # 不再预先删除旧版本：dpkg 会覆盖升级。预删会导致 scp/dpkg 失败时旧版本直接消失。
     if not check_dpkg_state(conn):
         raise SystemExit(1)
@@ -879,7 +968,12 @@ def _do_install_inner(src, conn, respring, work):
         print("       等一会儿点「刷新列表」确认；如果没有装好，再安装一次即可（dpkg 可覆盖）。", flush=True)
         raise SystemExit(1)
     if rc != 0:
-        print("[失败] dpkg 返回 %d，安装未完成（设备端可能半安装，重跑一次安装即可覆盖）" % rc, flush=True)
+        if "No space left on device" in out:
+            print("[失败] 根分区空间不足（No space left on device），dpkg 解包失败。", flush=True)
+            print("       应用解压后约 %.1f MB；请先卸载不用的应用腾出空间后重跑（dpkg 可覆盖重装）。"
+                  % (app_kb / 1024.0), flush=True)
+        else:
+            print("[失败] dpkg 返回 %d，安装未完成（设备端可能半安装，重跑一次安装即可覆盖）" % rc, flush=True)
         raise SystemExit(1)
 
     # 回读设备状态验证，而不是假定成功
@@ -1013,6 +1107,8 @@ def _main():
                     help="忽略 MinimumOSVersion 检查，强制安装不兼容的应用")
     ap.add_argument("--progress", action="store_true",
                     help="输出机器可读的进度行（供 GUI 显示进度条）")
+    ap.add_argument("--info", action="store_true",
+                    help="显示当前设备摘要（机型 / iOS 版本 / 根分区剩余空间）")
     ap.add_argument("--uninstall", nargs="+")
     args = ap.parse_args()
     globals()["FORCE_COMPAT"] = bool(getattr(args, "force_compat", False))
@@ -1037,6 +1133,14 @@ def _main():
         print("[跳过] 机型 %s 不在支持列表（%s），本工具不做任何改动"
               % (model, " / ".join(SUPPORTED_MODELS)), flush=True)
         raise SystemExit(2)
+
+    # 先报设备身份：机型 / iOS 版本 / 根分区剩余空间，任何操作都能一眼看清
+    try:
+        print("[设备] %s" % device_label(conn), flush=True)
+    except ConnError:
+        pass
+    if getattr(args, "info", False):
+        return
 
     if args.do_init or args.prep:
         print("初始化设备：", flush=True)

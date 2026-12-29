@@ -2,7 +2,7 @@
 
 [中文](README.md) | [English](README.en.md)
 
-A Windows application installer for iPhone OS 2.x. It connects to a jailbroken device over a USB tunnel, re-signs IPA packages ad-hoc, wraps them as debs, and installs them into `/Applications` with the device-side `dpkg`.
+A Windows application installer for iPhone OS 2.x. It connects to a jailbroken device over a USB tunnel, re-signs IPA packages ad-hoc, and installs them with the device-side `dpkg`. The app bundle lives on the large `/private/var` partition; `/Applications` holds a symlink to it as the entry point.
 
 ## Project status
 
@@ -12,7 +12,7 @@ A Windows application installer for iPhone OS 2.x. It connects to a jailbroken d
 | Supported devices | iPhone 2G, iPhone 3G, iPod touch 1G, iPod touch 2G |
 | Host environment | Windows; the release bundles a trimmed Python 3.9, plink and pscp |
 | Device connection | usbmux / USB tunnel to SSH (default `root` / `alpine`) |
-| Installation path | `/Applications` |
+| Installation path | `/private/var/mobile/AppData/<bundleid>/` (with an entry symlink under `/Applications`) |
 | Current version | See [Releases](https://github.com/ADkatel/appinstall-ios2/releases) |
 | License | MIT |
 
@@ -30,7 +30,7 @@ This project accesses the device through a USB tunnel, performs signing and pack
 Windows PC
   -> usbmux / USB tunnel -> SSH
   -> IPA parsing -> compatibility check -> ad-hoc re-signing -> deb packaging
-  -> upload to device -> dpkg -i -> /Applications
+  -> upload to device -> dpkg -i -> /private/var/mobile/AppData/<bundleid>/ (symlink in /Applications)
 ```
 
 ## Requirements
@@ -65,12 +65,14 @@ The `tools/` directory contains the same installer source. Running from source r
 - The installed-applications list supports search, sorting by clicking a column header (application name, bundle ID, version), Ctrl multi-selection for uninstall, and double-click to uninstall.
 - The progress indicator changes by stage: indeterminate during extraction, signing and packaging; an actual 0–100 percentage during upload; indeterminate again while `dpkg` extracts the package on the device.
 - The “允许不兼容版本” checkbox is equivalent to the `--force-compat` command-line option.
+- Below the device drop-down a summary appears after the USB tunnel starts: model, iOS version and the free space on both partitions.
 
 ## Command line
 
 ```text
 python tools\install_ipa.py a.ipa b.ipa          # batch install
 python tools\install_ipa.py --list               # list applications installed by this tool
+python tools\install_ipa.py --info               # show device summary (model / iOS version / free space)
 python tools\install_ipa.py --uninstall app-com.xxx.yyy
 python tools\install_ipa.py --init --force       # re-initialise the device
 python tools\install_ipa.py --env                # environment check
@@ -86,7 +88,7 @@ python tools\usbmux.py fwd serial 22 2223        # open a tunnel manually
 3. Remove marked fields such as `SignerIdentity`, `SignerPkgName` and `CydiaInstalled`.
 4. Fix icon formats (see “Icon handling”).
 5. Read the original signature, re-sign the application ad-hoc and rewrite entitlements.
-6. Build an `app-<bundleid>` deb, upload it over SSH and run `dpkg -i` in the background. A dropped USB connection does not interrupt the device-side installation.
+6. Build an `app-<bundleid>` deb (the bundle itself goes to the large `/private/var` partition, with a symlink created under `/Applications` by postinst); before uploading, the device summary is printed and the free space on the application partition is checked, and the install is stopped early when it does not fit. Upload it over SSH and run `dpkg -i` in the background. A dropped USB connection does not interrupt the device-side installation.
 7. Verify the `dpkg` record and executable, correct ownership and save-data symlinks, then refresh SpringBoard.
 
 ## Device initialisation
@@ -99,15 +101,17 @@ After connecting, the tool performs an initialisation check and records the resu
 
 ## Saves and application data
 
-Applications are installed in `/Applications`; on these jailbroken devices SpringBoard refuses to launch applications from user-container directories. Application data directories are persisted through symlinks:
+The flash is split in two: the system partition `/` is only 500 MB (about 13 MB free on an iPhone 3G after a fresh 2.2.1 restore), while the space is on the user-data partition `/private/var`. The app bundle now lives on the big partition and `/Applications` holds a symlink to it, so SpringBoard still scans `/Applications`; installing straight into a `/var/mobile/Applications` container makes SpringBoard register the app as a User app as well and refuse to launch it:
 
 ```text
+/private/var/mobile/AppData/<bundleid>/App.app               the real bundle
+/Applications/App.app -> /private/var/mobile/AppData/<bundleid>/App.app   entry symlink
 /Applications/App.app/Documents -> /var/mobile/AppData/<bundleid>/Documents
 /Applications/App.app/Library   -> /var/mobile/AppData/<bundleid>/Library
 /Applications/App.app/tmp       -> /var/mobile/AppData/<bundleid>/tmp
 ```
 
-Initialisation also sets the owner of `/var/mobile/Documents` to `mobile`. Some games, such as PvZ, require both conditions to save data correctly. Reinstallation replaces only the `.app` bundle; existing saves are retained.
+Initialisation also sets the owner of `/var/mobile/Documents` to `mobile`. Some games, such as PvZ, require both conditions to save data correctly. Reinstallation replaces only the `.app` bundle; existing saves are retained. Before an install the tool prints a device summary (model / iOS version / free space on both partitions) and pre-checks whether the extracted app fits.
 
 ## Icon handling
 
@@ -127,7 +131,7 @@ Two kinds of logs are written under `tools/logs/`:
 ## Known limitations and hardware findings
 
 - **Avoid AppSync patches that replace `libmis` or `MobileInstallation`.** In hardware testing, such patches caused ad-hoc applications to be terminated by the kernel and, in more severe cases, left the device stuck at the Apple logo.
-- Applications must be installed in `/Applications`. Applications installed into user-container paths such as `/var/mobile/Applications/<UUID>` are refused by SpringBoard.
+- The app bundle must live on the `/private/var` data partition with an entry symlink under `/Applications`; installing straight into a `/var/mobile/Applications/<UUID>` container makes SpringBoard register the app as a User app as well and refuse to launch it.
 - Even with the same signature and installation path, some IPAs still fail to execute; the kernel may terminate them with `SIGKILL`, depending on the binary itself.
 - A `sshd-start.sh` with CRLF line endings prevents `sshd` from starting (an extra `\r` appears after `/dev/null`).
 - `launchd`'s `StandardErrorPath` must point to a file; pointing it to a directory causes the job to be rejected.
