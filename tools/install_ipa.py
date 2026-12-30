@@ -1044,6 +1044,48 @@ def do_list(conn):
         print("APP\t%s\t%s\t%s" % (pkg, ver, name))
 
 
+def do_migrate(conn):
+    """把旧布局（/Applications 下的真实 .app 目录）迁到 /private/var 大分区，并在 /Applications 下重建入口软链。"""
+    rc, out = conn.sh("ls -d /Applications/*.app 2>/dev/null")
+    apps = [x.strip() for x in out.splitlines() if x.strip().endswith(".app")]
+    migrated = 0
+    for app in apps:
+        q = shlex.quote(app)
+        rc, kindout = conn.sh(
+            "if [ -L %s ]; then echo LINK; elif [ -d %s ]; then echo DIR; else echo NONE; fi" % (q, q))
+        kind = kindout.strip().splitlines()[-1] if kindout.strip() else ""
+        if kind != "DIR":
+            continue
+        name = os.path.basename(app)
+        sh = ("t=$(readlink %s/Documents 2>/dev/null || ls -l %s/Documents 2>/dev/null | sed 's/.* -> //'); " % (q, q)
+              + "bid=$(echo \"$t\" | sed -n 's#^/private/var/mobile/AppData/\\([^/]*\\)/.*#\\1#p'); "
+              + "if [ -z \"$bid\" ]; then bid=$(sed -n '/CFBundleIdentifier/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;}' %s/Info.plist 2>/dev/null | sed -n 1p | tr -d ' \\r'); fi; echo \"$bid\"" % q)
+        rc, out2 = conn.sh(sh)
+        bid = ""
+        for line in out2.splitlines():
+            if line.strip():
+                bid = line.strip()
+                break
+        if not bid:
+            print("   [跳过] %s：读不到 bundle id" % name, flush=True)
+            continue
+        dest = "/private/var/mobile/AppData/%s/%s" % (bid, name)
+        dq = shlex.quote(dest)
+        cmd = ("mkdir -p %s && if [ -e %s ] || [ -L %s ]; then echo DEST_EXISTS; "
+               "else mv %s %s && ln -s %s %s && chown -h mobile:mobile %s && chown -R mobile:mobile %s && echo MOVED; fi") % (
+            shlex.quote("/private/var/mobile/AppData/%s" % bid), dq, dq, q, dq, dq, q, q, dq)
+        rc, out3 = conn.sh(cmd)
+        if "MOVED" in out3:
+            migrated += 1
+            print("   [OK] %s -> %s" % (name, dest), flush=True)
+        else:
+            last = out3.strip().splitlines()[-1] if out3.strip() else "?"
+            print("   [失败] %s：%s" % (name, last), flush=True)
+    print("[完成] 迁移 %d 个应用" % migrated, flush=True)
+    if migrated:
+        respring_now(conn)
+
+
 def do_uninstall(package, conn, respring=True):
     if not package.startswith(PREFIX):
         package = PREFIX + package
@@ -1109,6 +1151,8 @@ def _main():
                     help="输出机器可读的进度行（供 GUI 显示进度条）")
     ap.add_argument("--info", action="store_true",
                     help="显示当前设备摘要（机型 / iOS 版本 / 根分区剩余空间）")
+    ap.add_argument("--migrate", action="store_true",
+                    help="把旧布局的应用本体从 /Applications 迁到 /private/var 并重建软链")
     ap.add_argument("--uninstall", nargs="+")
     args = ap.parse_args()
     globals()["FORCE_COMPAT"] = bool(getattr(args, "force_compat", False))
@@ -1151,6 +1195,8 @@ def _main():
         print("[OK] 初始化完成", flush=True)
     elif args.list:
         do_list(conn)
+    elif getattr(args, "migrate", False):
+        do_migrate(conn)
     elif args.uninstall:
         total = len(args.uninstall)
         for i, pkg in enumerate(args.uninstall, 1):

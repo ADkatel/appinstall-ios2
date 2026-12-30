@@ -73,6 +73,7 @@ The `tools/` directory contains the same installer source. Running from source r
 python tools\install_ipa.py a.ipa b.ipa          # batch install
 python tools\install_ipa.py --list               # list applications installed by this tool
 python tools\install_ipa.py --info               # show device summary (model / iOS version / free space)
+python tools\install_ipa.py --migrate            # move old-layout apps to /private/var and rebuild entry symlinks
 python tools\install_ipa.py --uninstall app-com.xxx.yyy
 python tools\install_ipa.py --init --force       # re-initialise the device
 python tools\install_ipa.py --env                # environment check
@@ -112,6 +113,8 @@ The flash is split in two: the system partition `/` is only 500 MB (about 13 MB 
 ```
 
 Initialisation also sets the owner of `/var/mobile/Documents` to `mobile`. Some games, such as PvZ, require both conditions to save data correctly. Reinstallation replaces only the `.app` bundle; existing saves are retained. Before an install the tool prints a device summary (model / iOS version / free space on both partitions) and pre-checks whether the extracted app fits.
+
+Apps installed before v1.4 still use the old layout (the real `.app` under `/Applications`, data dirs symlinked to `/var`). `--migrate` moves them to the new layout in one pass: it scans `/Applications/*.app` for real directories, `mv`s them to `/private/var/mobile/AppData/<bundleid>/` and recreates the entry symlink in place, then refreshes SpringBoard. The migration does not touch the old dpkg file list and does not affect the apps.
 
 ## Icon handling
 

@@ -73,6 +73,7 @@ Windows PC
 python tools\install_ipa.py a.ipa b.ipa          # 批量安装
 python tools\install_ipa.py --list               # 列出本工具安装的应用
 python tools\install_ipa.py --info               # 显示设备摘要（机型 / iOS 版本 / 分区剩余空间）
+python tools\install_ipa.py --migrate            # 旧布局应用迁到 /private/var 并重建入口软链
 python tools\install_ipa.py --uninstall app-com.xxx.yyy
 python tools\install_ipa.py --init --force       # 重新初始化设备
 python tools\install_ipa.py --env                # 环境检查
@@ -112,6 +113,8 @@ iPhone OS 2.x 的闪存分两个区：系统分区 `/` 只有 500 MB（iPhone 3G
 ```
 
 初始化时还会将 `/var/mobile/Documents` 的属主设为 `mobile`。部分游戏（例如 PvZ）依赖上述两项条件才能正常存档。重装仅覆盖 `.app`，不会影响存档。安装前会打印设备摘要（机型 / iOS 版本 / 两个分区剩余空间）并预检应用解压后是否放得下。
+
+v1.4 之前安装的应用仍在旧布局（`.app` 实体在 `/Applications`，数据目录软链到 `/var`）。用 `--migrate` 可一次性把它们迁到新布局：扫描 `/Applications/*.app` 中的真实目录，`mv` 到 `/private/var/mobile/AppData/<包名>/`，并在原位置重建软链，完成后刷新桌面。迁移不改 dpkg 记的旧文件清单，不影响应用运行。
 
 ## 图标处理
 
