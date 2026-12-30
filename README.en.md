@@ -66,6 +66,7 @@ The `tools/` directory contains the same installer source. Running from source r
 - The progress indicator changes by stage: indeterminate during extraction, signing and packaging; an actual 0–100 percentage during upload; indeterminate again while `dpkg` extracts the package on the device.
 - The “允许不兼容版本” checkbox is equivalent to the `--force-compat` command-line option.
 - Below the device drop-down a summary appears after the USB tunnel starts: model, iOS version and the free space on both partitions.
+- The device drop-down only lists supported devices: iPhone 2G / 3G and iPod touch 1G / 2G running iOS 2.x. iPhone 3GS and later models, and devices on iOS 3 or newer, are filtered out (decided from the usbmux ProductID plus the lockdown ProductVersion).
 
 ## Command line
 

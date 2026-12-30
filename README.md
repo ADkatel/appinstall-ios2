@@ -66,6 +66,7 @@ Windows PC
 - 进度条按阶段切换：解包、签名与打包阶段为滚动条；上传至设备阶段显示 0–100 的真实百分比；设备端 `dpkg` 解包阶段再次切换为滚动条。
 - “允许不兼容版本”复选框等同于命令行参数 `--force-compat`。
 - 设备下拉框下面会显示设备摘要：机型、iOS 版本、系统分区与应用分区剩余空间（启动 USB 隧道后刷新）。
+- 设备下拉框只列出受支持的设备：iPhone 2G / 3G、iPod touch 1G / 2G，且系统为 iOS 2.x。iPhone 3GS 及以后机型、iOS 3 及以上的设备会被过滤掉，不出现在列表里（按 usbmux ProductID + lockdown 的 ProductVersion 判断）。
 
 ## 命令行
 

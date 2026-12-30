@@ -32,7 +32,7 @@ def _dec(b):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("AppSync iOS2 v1.5 - 安装 / 卸载工具")
+        self.title("AppSync iOS2 v1.6 - 安装 / 卸载工具")
         self.geometry("800x680")
         self.q = queue.Queue()
         self.log_file = ""
@@ -181,6 +181,10 @@ class App(tk.Tk):
         if ps:
             self.ipa_var.set(";".join(ps))
 
+    # 本工具只面向 iOS 2 世代的四款设备（usbmux ProductID -> 显示名）
+    SUPPORTED_PID = {4753: "iPhone 2G", 4754: "iPhone 3G",
+                     4755: "iPod touch 1G", 4757: "iPod touch 2G"}
+
     def refresh_devices(self):
         try:
             r = U.list_devices()
@@ -189,21 +193,37 @@ class App(tk.Tk):
             return
         items = []
         self.devices = {}
+        skipped = []
         for d in (r or {}).get("DeviceList", []):
             props = d.get("Properties", {})
             serial = props.get("SerialNumber", "")
             pid = props.get("ProductID")
-            name = {4755: "iPod", 4762: "iPad", 4756: "iPhone"}.get(pid, "设备")
+            name = self.SUPPORTED_PID.get(pid)
+            if not name:
+                skipped.append("PID=%s %s…" % (pid, serial[:12]))
+                continue
+            ver = U.device_ios_version(serial)
+            if ver:
+                try:
+                    if int(str(ver).split(".")[0]) >= 3:
+                        skipped.append("%s %s…（iOS %s）" % (name, serial[:12], ver))
+                        continue
+                except ValueError:
+                    pass
             label = "%s (%s)" % (name, serial)
+            if ver:
+                label += " · iOS %s" % ver
             items.append(label)
             self.devices[label] = serial
         self.dev_box["values"] = items
         if items:
             if self.dev_var.get() not in items:
                 self.dev_var.set(items[0])
-            self.say("检测到 %d 台设备" % len(items))
+            self.say("检测到 %d 台支持的设备" % len(items))
         else:
-            self.say("未检测到设备（确认 USB 已连接、Apple Mobile Device 服务在运行）")
+            self.say("未检测到支持的设备（仅 iPhone 2G / 3G、iPod touch 1G / 2G，iOS 2.x）")
+        if skipped:
+            self.say("已忽略 %d 台不支持的设备：%s" % (len(skipped), "；".join(skipped)))
 
     def serial(self):
         label = self.dev_var.get()
@@ -274,9 +294,22 @@ class App(tk.Tk):
                     U.stop_forward(port)
                 except Exception:
                     pass
-                listener = threading.Thread(target=U.forward, args=(dev, 22, port, serial), daemon=True)
+                terr = {}
+                def _fwd():
+                    try:
+                        U.forward(dev, 22, port, serial)
+                    except Exception as exc:
+                        terr["err"] = exc
+                listener = threading.Thread(target=_fwd, daemon=True)
                 listener.start()
                 time.sleep(1.5)
+                if "err" in terr:
+                    self.tunnel_started = False
+                    self.tunnel_label.configure(text="隧道：端口被占用", foreground="#a00")
+                    self.say("[失败] 隧道建立失败：%s" % terr["err"])
+                    self.say("       该端口可能被旧的转发进程占着；换一个本地端口，"
+                             "或结束占用该端口的 python 进程后再试。")
+                    return
                 # 真正验证 SSH 是否可用，而不是假定成功后报“运行中”
                 ok = listener.is_alive() and self._verify_ssh(port)
                 if ok and listener.is_alive():
